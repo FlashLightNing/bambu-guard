@@ -265,10 +265,45 @@ async def get_history():
 async def get_history_image(filename: str):
     if "/" in filename or "\\" in filename or ".." in filename:
         raise HTTPException(status_code=400, detail="非法文件名")
-    path = HISTORY_DIR / filename
+    path = monitor.get_history_dir() / filename
+    if not path.exists():
+        path = HISTORY_DIR / filename
     if not path.exists():
         raise HTTPException(status_code=404, detail="图片不存在")
     return FileResponse(path, media_type="image/jpeg")
+
+
+def _open_local_dir(out_dir: Path) -> str:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    path_str = str(out_dir)
+    if sys.platform == "darwin":
+        subprocess.Popen(["open", path_str])
+    elif sys.platform == "win32":
+        os.startfile(path_str)  # type: ignore[attr-defined]
+    else:
+        subprocess.Popen(["xdg-open", path_str])
+    return path_str
+
+
+@app.get("/api/storage/stats")
+async def get_storage_stats():
+    cfg = config_store.get()
+    return {
+        "recording_dir": cfg.storage.recording_dir,
+        "recording_dir_resolved": str(_resolve_recording_dir()),
+        "history_dir": cfg.storage.history_dir,
+        **monitor.history_storage_stats(),
+    }
+
+
+@app.post("/api/history/clear")
+async def clear_history():
+    return monitor.clear_history()
+
+
+@app.post("/api/history/open-dir")
+async def open_history_dir():
+    return {"ok": True, "dir": _open_local_dir(monitor.get_history_dir())}
 
 
 def _resolve_recording_dir() -> Path:
@@ -299,15 +334,7 @@ async def save_recording(request: Request, ext: str = "webm"):
 
 @app.post("/api/recordings/open-dir")
 async def open_recording_dir():
-    out_dir = _resolve_recording_dir()
-    path_str = str(out_dir)
-    if sys.platform == "darwin":
-        subprocess.Popen(["open", path_str])
-    elif sys.platform == "win32":
-        os.startfile(path_str)  # type: ignore[attr-defined]
-    else:
-        subprocess.Popen(["xdg-open", path_str])
-    return {"ok": True, "dir": path_str}
+    return {"ok": True, "dir": _open_local_dir(_resolve_recording_dir())}
 
 
 @app.post("/api/cloud/send-code")

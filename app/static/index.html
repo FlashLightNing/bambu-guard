@@ -622,6 +622,9 @@
             <button class="icon-btn" id="btn-reload" data-tip="重连摄像头画面" aria-label="重连摄像头画面" onclick="reloadStream()">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
             </button>
+            <button class="icon-btn" id="btn-storage-settings" data-tip="存储与清理设置" aria-label="存储与清理设置" onclick="openStorageModal()">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            </button>
           </div>
           <div class="btn-group" id="print-action-group" style="display:none;">
             <button class="warn" id="btn-pause" onclick="sendControl('pause')">⏸ 暂停</button>
@@ -956,29 +959,65 @@
           </div>
         </div>
       </div>
-
-      <!-- 5. Recording Directory -->
-      <div class="card collapsible collapsed" id="panel-more">
-        <div class="card-header" onclick="togglePanel('panel-more')">
-          <span>5. 录屏目录</span>
-          <span class="header-right">
-            <span class="hint" id="sum-more">~/Downloads</span>
-            <span class="chevron">▾</span>
-          </span>
-        </div>
-        <div class="card-body form-grid">
-          <div class="model-input-row">
-            <input type="text" id="cfg-storage-recdir" placeholder="默认 ~/Downloads" />
-            <button style="white-space:nowrap;font-size:12px;padding:0 10px;" onclick="openRecordingDir()">📂 打开</button>
-          </div>
-        </div>
-      </div>
       </div>
     </aside>
   </main>
 
   <div class="modal" id="img-modal" onclick="this.classList.remove('show')">
     <img id="modal-img" src="" alt="Snapshot" />
+  </div>
+
+  <div class="modal" id="storage-modal" onclick="if(event.target===this) closeStorageModal()">
+    <div class="guide-box" style="width:min(480px,92vw);">
+      <h3>
+        <span>⚙️ 存储与清理设置</span>
+        <button style="padding:4px 10px;font-size:12px;" onclick="closeStorageModal()">关闭</button>
+      </h3>
+      <div class="form-grid" style="margin-top:8px;">
+        <label class="field">录屏下载目录
+          <div class="model-input-row">
+            <input type="text" id="cfg-storage-recdir" placeholder="留空默认 ~/Downloads" />
+            <button type="button" style="white-space:nowrap;font-size:12px;padding:0 10px;" onclick="openRecordingDir()">📂 打开</button>
+          </div>
+        </label>
+
+        <label class="field">AI 巡检截图目录
+          <div class="model-input-row">
+            <input type="text" id="cfg-storage-histdir" placeholder="留空使用默认应用目录" />
+            <button type="button" style="white-space:nowrap;font-size:12px;padding:0 10px;" onclick="openHistoryDir()">📂 打开</button>
+          </div>
+          <span class="hint" id="storage-hist-resolved">--</span>
+        </label>
+
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-radius:10px;background:var(--surface-2);border:1px solid var(--border);">
+          <div>
+            <div style="font-size:13px;font-weight:600;">AI 巡检记录与截图</div>
+            <div class="hint" id="storage-hist-stats">统计中...</div>
+          </div>
+          <button type="button" class="danger" onclick="openClearHistoryConfirm()" style="white-space:nowrap;font-size:12px;padding:6px 12px;">🗑 清理截图</button>
+        </div>
+
+        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px;">
+          <button type="button" onclick="closeStorageModal()">取消</button>
+          <button type="button" class="primary" onclick="saveStorageSettings()">保存目录设置</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal" id="clear-confirm-modal" style="z-index:110;" onclick="if(event.target===this) closeClearHistoryConfirm()">
+    <div class="guide-box" style="width:min(380px,90vw);">
+      <h3 style="margin-bottom:8px;">
+        <span>确认清理 AI 巡检截图？</span>
+      </h3>
+      <p style="font-size:13px;color:var(--muted);margin-bottom:16px;" id="clear-confirm-desc">
+        将删除所有历史巡检记录与截图文件，此操作不可恢复。
+      </p>
+      <div style="display:flex;justify-content:flex-end;gap:8px;">
+        <button type="button" onclick="closeClearHistoryConfirm()">取消</button>
+        <button type="button" class="danger" id="btn-confirm-clear" onclick="executeClearHistory()">确认清理</button>
+      </div>
+    </div>
   </div>
 
   <div class="modal" id="guide-modal" onclick="if(event.target===this) closeGuide()">
@@ -1252,8 +1291,61 @@
       }
       document.getElementById("sum-ai").textContent = (cfg.ai.enabled ? "已开启 · " : "未开启 · ") + (cfg.ai.model || cfg.ai.provider);
       document.getElementById("sum-notify").textContent = cfg.notify.enabled ? cfg.notify.channel : "未开启";
-      const recDir = (cfg.storage && cfg.storage.recording_dir) ? cfg.storage.recording_dir : "~/Downloads";
-      document.getElementById("sum-more").textContent = recDir.length > 22 ? "..." + recDir.slice(-20) : recDir;
+    }
+
+    async function openStorageModal() {
+      document.getElementById("storage-modal").classList.add("show");
+      await refreshStorageStats();
+    }
+    function closeStorageModal() {
+      document.getElementById("storage-modal").classList.remove("show");
+    }
+    async function refreshStorageStats() {
+      try {
+        const res = await fetch("/api/storage/stats");
+        const data = await res.json();
+        document.getElementById("cfg-storage-recdir").value = data.recording_dir || "";
+        document.getElementById("cfg-storage-histdir").value = data.history_dir || "";
+        document.getElementById("storage-hist-resolved").textContent = "当前路径：" + (data.history_dir_resolved || data.history_dir || "--");
+        document.getElementById("storage-hist-stats").textContent =
+          `${data.record_count || 0} 条记录 · ${data.image_count || 0} 张截图 · ${data.size_mb || 0} MB`;
+      } catch (e) {}
+    }
+    async function openHistoryDir() {
+      const res = await fetch("/api/history/open-dir", { method: "POST" });
+      const data = await res.json();
+      if (data.ok) showToast("📂 已打开目录: " + data.dir);
+    }
+    async function saveStorageSettings() {
+      await saveConfig();
+      await refreshStorageStats();
+      closeStorageModal();
+    }
+    function openClearHistoryConfirm() {
+      const stats = document.getElementById("storage-hist-stats").textContent;
+      document.getElementById("clear-confirm-desc").textContent =
+        `确定清空所有 AI 巡检记录与截图文件吗？（当前：${stats}，清理后不可恢复）`;
+      document.getElementById("clear-confirm-modal").classList.add("show");
+    }
+    function closeClearHistoryConfirm() {
+      document.getElementById("clear-confirm-modal").classList.remove("show");
+    }
+    async function executeClearHistory() {
+      const btn = document.getElementById("btn-confirm-clear");
+      btn.disabled = true;
+      try {
+        const res = await fetch("/api/history/clear", { method: "POST" });
+        const data = await res.json();
+        closeClearHistoryConfirm();
+        await refreshStorageStats();
+        await loadHistory();
+        await pollStatus();
+        showToast(`✅ 已清理 ${data.removed_files || 0} 张截图（释放 ${data.freed_mb || 0} MB）`);
+      } catch (e) {
+        showToast("❌ 清理失败: " + e.message);
+      } finally {
+        btn.disabled = false;
+      }
     }
 
     function isStep1Ready() {
@@ -1588,6 +1680,7 @@
       document.getElementById("cfg-notify-warn").checked = !!cfg.notify.notify_on_warning;
 
       document.getElementById("cfg-storage-recdir").value = (cfg.storage && cfg.storage.recording_dir) || "";
+      document.getElementById("cfg-storage-histdir").value = (cfg.storage && cfg.storage.history_dir) || "";
       if (cfg.remote) {
         document.getElementById("cfg-remote-mode").value = cfg.remote.mode || "cloudflare";
         document.getElementById("cfg-remote-custom-url").value = cfg.remote.custom_url || "";
@@ -1851,6 +1944,7 @@
         },
         storage: {
           recording_dir: document.getElementById("cfg-storage-recdir").value.trim(),
+          history_dir: document.getElementById("cfg-storage-histdir").value.trim(),
         },
         remote: {
           enabled: document.getElementById("cfg-remote-mode").value === "custom"

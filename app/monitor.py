@@ -10,7 +10,7 @@ from typing import Any, Optional
 from .ai_detector import InspectionResult, analyze_frame
 from .bambu_camera import BambuCameraClient
 from .bambu_mqtt import BambuMQTTClient
-from .config import ConfigStore, HISTORY_DIR, HISTORY_JSON
+from .config import ConfigStore, HISTORY_DIR, HISTORY_JSON, resolve_history_dir
 from .notifier import send_notification
 
 logger = logging.getLogger("bambuguard.monitor")
@@ -47,20 +47,59 @@ class PrintMonitor:
                 pass
         return []
 
+    def get_history_dir(self):
+        return resolve_history_dir(self._config_store.get())
+
     def _save_history(self) -> None:
-        HISTORY_DIR.mkdir(parents=True, exist_ok=True)
+        hist_dir = self.get_history_dir()
+        hist_dir.mkdir(parents=True, exist_ok=True)
+        HISTORY_JSON.parent.mkdir(parents=True, exist_ok=True)
         HISTORY_JSON.write_text(
             json.dumps(self._history[:MAX_HISTORY_ITEMS], ensure_ascii=False, indent=2),
             encoding="utf-8",
         )
         # Clean up old snapshot images beyond retention
         keep_files = {item.get("image_file") for item in self._history if item.get("image_file")}
-        for f in HISTORY_DIR.glob("*.jpg"):
+        for f in hist_dir.glob("*.jpg"):
             if f.name not in keep_files:
                 try:
                     f.unlink()
                 except Exception:
                     pass
+
+    def history_storage_stats(self) -> dict[str, Any]:
+        hist_dir = self.get_history_dir()
+        files = list(hist_dir.glob("*.jpg")) if hist_dir.exists() else []
+        total_bytes = sum(f.stat().st_size for f in files if f.is_file())
+        return {
+            "history_dir_resolved": str(hist_dir),
+            "record_count": len(self._history),
+            "image_count": len(files),
+            "size_mb": round(total_bytes / 1024 / 1024, 2),
+        }
+
+    def clear_history(self) -> dict[str, Any]:
+        removed_files = 0
+        freed_bytes = 0
+        dirs = {self.get_history_dir(), HISTORY_DIR}
+        for d in dirs:
+            if not d.exists():
+                continue
+            for f in d.glob("*.jpg"):
+                try:
+                    freed_bytes += f.stat().st_size
+                    f.unlink()
+                    removed_files += 1
+                except Exception:
+                    pass
+        self._history = []
+        HISTORY_JSON.parent.mkdir(parents=True, exist_ok=True)
+        HISTORY_JSON.write_text("[]", encoding="utf-8")
+        return {
+            "ok": True,
+            "removed_files": removed_files,
+            "freed_mb": round(freed_bytes / 1024 / 1024, 2),
+        }
 
     def start(self) -> None:
         if self._task is None or self._task.done():
@@ -140,9 +179,10 @@ class PrintMonitor:
                 self._last_check_ts = now
 
                 # Save snapshot image
-                HISTORY_DIR.mkdir(parents=True, exist_ok=True)
+                hist_dir = self.get_history_dir()
+                hist_dir.mkdir(parents=True, exist_ok=True)
                 img_name = f"snap_{int(now)}_{trigger}.jpg"
-                (HISTORY_DIR / img_name).write_bytes(jpeg)
+                (hist_dir / img_name).write_bytes(jpeg)
 
                 # Anti-false-positive consecutive counter
                 action_taken = ""

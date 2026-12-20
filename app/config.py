@@ -178,6 +178,14 @@ class NotifyConfig(BaseModel):
 
 class StorageConfig(BaseModel):
     recording_dir: str = ""
+    history_dir: str = ""
+
+
+def resolve_history_dir(cfg: "AppConfig") -> Path:
+    custom = (cfg.storage.history_dir or "").strip()
+    target = Path(custom).expanduser() if custom else HISTORY_DIR
+    target.mkdir(parents=True, exist_ok=True)
+    return target
 
 
 class RemoteConfig(BaseModel):
