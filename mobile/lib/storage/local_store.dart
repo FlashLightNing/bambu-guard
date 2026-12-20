@@ -16,6 +16,7 @@ class LocalStore {
   static const _kSecretApiKey = 'bambuguard_api_key';
   static const _kSecretProviderKeys = 'bambuguard_provider_api_keys';
   static const _kSecretRemoteToken = 'bambuguard_remote_token';
+  static const _kSecretCloudToken = 'bambuguard_bambu_cloud_token';
   static const int maxHistoryItems = 60;
 
   final FlutterSecureStorage _secureStorage = const FlutterSecureStorage();
@@ -42,9 +43,15 @@ class LocalStore {
       final secProviderKeysRaw =
           await _secureStorage.read(key: _kSecretProviderKeys);
       final secRemoteToken = await _secureStorage.read(key: _kSecretRemoteToken);
+      final secCloudToken = await _secureStorage.read(key: _kSecretCloudToken);
 
       if (secCode != null && secCode.isNotEmpty) {
         cfg = cfg.copyWith(printer: cfg.printer.copyWith(accessCode: secCode));
+      }
+      if (secCloudToken != null && secCloudToken.isNotEmpty) {
+        cfg = cfg.copyWith(
+          printer: cfg.printer.copyWith(cloudToken: secCloudToken),
+        );
       }
       if (secRemoteToken != null && secRemoteToken.isNotEmpty) {
         cfg = cfg.copyWith(
@@ -120,6 +127,10 @@ class LocalStore {
       await _secureStorage.write(
         key: _kSecretRemoteToken,
         value: cfg.remote.accessToken,
+      );
+      await _secureStorage.write(
+        key: _kSecretCloudToken,
+        value: cfg.printer.cloudToken,
       );
       savedSecretsSecurely = true;
     } catch (e) {

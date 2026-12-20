@@ -481,6 +481,76 @@
       color: #93c5fd;
     }
     .guide-btn:hover { background: rgba(59, 130, 246, 0.28); }
+
+    .mode-picker { display: flex; flex-direction: column; gap: 10px; }
+    .mode-choice {
+      text-align: left;
+      padding: 12px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: #10141a;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      width: 100%;
+    }
+    .mode-choice:hover {
+      border-color: var(--accent);
+      background: rgba(0, 196, 106, 0.08);
+    }
+    .mode-choice-title {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--text);
+    }
+    .mode-choice-tag {
+      font-size: 10.5px;
+      font-weight: 500;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(0, 196, 106, 0.14);
+      color: #4ade80;
+    }
+    .mode-choice-tag.lan {
+      background: rgba(59, 130, 246, 0.14);
+      color: #93c5fd;
+    }
+    .mode-choice-desc { font-size: 11.5px; color: var(--muted); font-weight: 400; line-height: 1.45; }
+    .mode-footer-switch {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-top: 4px;
+      padding-top: 8px;
+      border-top: 1px dashed rgba(42, 51, 64, 0.7);
+      font-size: 11px;
+      color: #64748b;
+    }
+    .subtle-link {
+      background: none;
+      border: none;
+      padding: 0;
+      color: #64748b;
+      font-size: 11px;
+      font-weight: 400;
+      text-decoration: underline;
+      text-underline-offset: 2px;
+    }
+    .subtle-link:hover { background: none; color: var(--muted); }
+    .cloud-account-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 9px 11px;
+      border-radius: 9px;
+      background: rgba(0, 196, 106, 0.08);
+      border: 1px solid rgba(0, 196, 106, 0.3);
+      font-size: 12px;
+    }
   </style>
 </head>
 <body>
@@ -585,7 +655,7 @@
       <div class="card collapsible collapsed" id="panel-printer">
         <div class="card-header" onclick="togglePanel('panel-printer')">
           <span style="display:flex;align-items:center;gap:8px;">
-            1. 打印机局域网接入
+            1. 打印机接入配置
             <button class="guide-btn" onclick="event.stopPropagation(); openGuide()">❓ 使用指南</button>
           </span>
           <span class="header-right">
@@ -594,25 +664,105 @@
           </span>
         </div>
         <div class="card-body form-grid">
-          <div class="row-2">
-            <label class="field">打印机机型
-              <select id="cfg-printer-model"></select>
-            </label>
-            <label class="field">自定义名称
-              <input type="text" id="cfg-printer-name" placeholder="Bambu Lab A1" />
-            </label>
+          <!-- Step 0: Onboarding Mode Picker (hidden once chosen) -->
+          <div id="printer-mode-picker" class="mode-picker" style="display:none;">
+            <span class="hint">请先选择一种打印机接入方式（后续可随时切换）：</span>
+            <button type="button" class="mode-choice" onclick="selectConnectionMode('lan')">
+              <span class="mode-choice-title">
+                <span>方式一：开发者模式（局域网直连）</span>
+                <span class="mode-choice-tag lan">官方开放</span>
+              </span>
+              <span class="mode-choice-desc">零账号风险、完全本地离线运行。需填写 IP、SN 与 8 位局域网访问码（新版固件自动暂停需在打印机开启开发者模式）。</span>
+            </button>
+            <button type="button" class="mode-choice" onclick="selectConnectionMode('cloud')">
+              <span class="mode-choice-title">
+                <span>方式二：登录拓竹账号（免开发者模式）</span>
+                <span class="mode-choice-tag">保留官方 App</span>
+              </span>
+              <span class="mode-choice-desc">无需开启开发者模式即可自动暂停打印，官方 Bambu Handy 照常可用。支持手机/邮箱验证码登录，自动拉取设备与访问码。</span>
+            </button>
           </div>
-          <div class="row-2">
-            <label class="field">局域网 IP
-              <input type="text" id="cfg-printer-ip" placeholder="192.168.31.56" />
+
+          <!-- Mode 1: LAN Developer Mode Form -->
+          <div id="printer-mode-lan" class="form-grid" style="display:none;">
+            <div class="row-2">
+              <label class="field">打印机机型
+                <select id="cfg-printer-model"></select>
+              </label>
+              <label class="field">自定义名称
+                <input type="text" id="cfg-printer-name" placeholder="Bambu Lab A1" />
+              </label>
+            </div>
+            <div class="row-2">
+              <label class="field">局域网 IP
+                <input type="text" id="cfg-printer-ip" placeholder="192.168.31.56" />
+              </label>
+              <label class="field">访问码 (Access Code)
+                <input type="password" id="cfg-printer-code" placeholder="8位局域网访问码" />
+              </label>
+            </div>
+            <label class="field">序列号 (SN)
+              <input type="text" id="cfg-printer-sn" placeholder="03900D..." />
             </label>
-            <label class="field">访问码 (Access Code)
-              <input type="password" id="cfg-printer-code" placeholder="8位局域网访问码" />
-            </label>
+            <div class="mode-footer-switch">
+              <span>当前：开发者模式（局域网）</span>
+              <button type="button" class="subtle-link" onclick="openModePicker()">切换接入方式</button>
+            </div>
           </div>
-          <label class="field">序列号 (SN)
-            <input type="text" id="cfg-printer-sn" placeholder="03900D..." />
-          </label>
+
+          <!-- Mode 2: Bambu Cloud Account Form -->
+          <div id="printer-mode-cloud" class="form-grid" style="display:none;">
+            <!-- Cloud Login Form (shown when not logged in) -->
+            <div id="cloud-login-box" class="form-grid">
+              <label class="field">账号区域
+                <select id="cfg-cloud-region">
+                  <option value="cn">中国大陆区 (api.bambulab.cn)</option>
+                  <option value="global">国际区 (api.bambulab.com)</option>
+                </select>
+              </label>
+              <label class="field">手机号或邮箱（微信登录请填绑定的手机号）
+                <div class="model-input-row">
+                  <input type="text" id="cfg-cloud-account" placeholder="138xxxxxxxx 或 name@example.com" />
+                  <button type="button" class="model-fetch-btn" id="btn-cloud-send" onclick="sendCloudCode()">获取验证码</button>
+                </div>
+              </label>
+              <label class="field">短信 / 邮箱验证码
+                <div class="model-input-row">
+                  <input type="text" id="cfg-cloud-code" placeholder="6位验证码" />
+                  <button type="button" class="primary" id="btn-cloud-verify" onclick="verifyCloudLogin()" style="white-space:nowrap;padding:0 12px;font-size:12px;">验证并登录</button>
+                </div>
+              </label>
+              <span class="hint">Token 仅保存在你本机用于直连拓竹云 MQTT 控制，不经过任何第三方服务器。</span>
+            </div>
+
+            <!-- Cloud Logged-in Device Selector (shown when logged in) -->
+            <div id="cloud-bound-box" class="form-grid" style="display:none;">
+              <div class="cloud-account-bar">
+                <span id="cloud-account-label" style="color:#bbf7d0;font-weight:500;">已登录拓竹账号</span>
+                <div class="btn-group" style="gap:6px;">
+                  <button type="button" onclick="refreshCloudDevices()" style="padding:3px 8px;font-size:11px;">刷新设备</button>
+                  <button type="button" class="danger" onclick="logoutCloud()" style="padding:3px 8px;font-size:11px;">退出</button>
+                </div>
+              </div>
+              <label class="field">选择账号下的打印机（自动带出 SN 与访问码）
+                <select id="cfg-cloud-device-select" onchange="onCloudDeviceSelect()"></select>
+              </label>
+              <div class="row-2">
+                <label class="field">局域网 IP（用于 6000 端口看实时画面）
+                  <input type="text" id="cfg-cloud-printer-ip" placeholder="192.168.31.56" />
+                </label>
+                <label class="field">自定义名称
+                  <input type="text" id="cfg-cloud-printer-name" placeholder="Bambu Lab A1" />
+                </label>
+              </div>
+              <span class="hint" id="cloud-device-meta">状态与自动暂停走拓竹云（免开发者模式）；视频画面走局域网 6000 端口直连。</span>
+            </div>
+
+            <div class="mode-footer-switch">
+              <span>当前：拓竹账号模式（免开发者模式）</span>
+              <button type="button" class="subtle-link" onclick="openModePicker()">切换接入方式</button>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -887,6 +1037,13 @@
     let PROVIDER_MODELS_CACHE = {};
     let currentProvider = "gemini";
     let chamberLightOn = false;
+    let currentConnectionMode = "";
+    let cloudLoggedIn = false;
+    let cloudUid = "";
+    let cloudToken = "";
+    let cloudAccount = "";
+    let cloudDevices = [];
+    let cloudCodeTimer = null;
     let currentPairUri = "";
     let lastQrPairUri = "";
     let lastAlertState = false;
@@ -1066,11 +1223,197 @@
     function updateSummaries(cfg) {
       const mLabel = (PRINTER_MODELS[cfg.printer.model] && PRINTER_MODELS[cfg.printer.model].label) || cfg.printer.model || "";
       const shortModel = mLabel.replace("Bambu Lab ", "");
-      document.getElementById("sum-printer").textContent = cfg.printer.ip ? `${shortModel} · ${cfg.printer.ip}` : "未配置";
+      if (cfg.printer.connection_mode === "cloud") {
+        document.getElementById("sum-printer").textContent = cfg.printer.cloud_token
+          ? `云账号 · ${cfg.printer.name || shortModel}`
+          : "云账号 · 待登录";
+      } else if (cfg.printer.ip) {
+        document.getElementById("sum-printer").textContent = `${shortModel} · ${cfg.printer.ip}`;
+      } else {
+        document.getElementById("sum-printer").textContent = "未配置";
+      }
       document.getElementById("sum-ai").textContent = (cfg.ai.enabled ? "已开启 · " : "未开启 · ") + (cfg.ai.model || cfg.ai.provider);
       document.getElementById("sum-notify").textContent = cfg.notify.enabled ? cfg.notify.channel : "未开启";
       const recDir = (cfg.storage && cfg.storage.recording_dir) ? cfg.storage.recording_dir : "~/Downloads";
       document.getElementById("sum-more").textContent = recDir.length > 22 ? "..." + recDir.slice(-20) : recDir;
+    }
+
+    function renderPrinterModeUI() {
+      document.getElementById("printer-mode-picker").style.display = currentConnectionMode === "" ? "flex" : "none";
+      document.getElementById("printer-mode-lan").style.display = currentConnectionMode === "lan" ? "flex" : "none";
+      document.getElementById("printer-mode-cloud").style.display = currentConnectionMode === "cloud" ? "flex" : "none";
+      if (currentConnectionMode === "cloud") {
+        document.getElementById("cloud-login-box").style.display = cloudLoggedIn ? "none" : "flex";
+        document.getElementById("cloud-bound-box").style.display = cloudLoggedIn ? "flex" : "none";
+        if (cloudLoggedIn) {
+          document.getElementById("cloud-account-label").textContent = `已登录：${cloudAccount || "拓竹账号"}`;
+        }
+      }
+    }
+
+    function selectConnectionMode(mode) {
+      currentConnectionMode = mode;
+      renderPrinterModeUI();
+      if (mode === "cloud" && cloudLoggedIn && !cloudDevices.length) {
+        refreshCloudDevices();
+      }
+    }
+
+    function openModePicker() {
+      currentConnectionMode = "";
+      renderPrinterModeUI();
+    }
+
+    function renderCloudDeviceSelect(selectedSn) {
+      const sel = document.getElementById("cfg-cloud-device-select");
+      sel.innerHTML = "";
+      if (!cloudDevices.length) {
+        const opt = document.createElement("option");
+        opt.value = selectedSn || "";
+        opt.textContent = selectedSn ? `当前已绑定 SN: ${selectedSn}` : "暂无绑定打印机，请点刷新设备";
+        sel.appendChild(opt);
+        return;
+      }
+      for (const d of cloudDevices) {
+        const opt = document.createElement("option");
+        opt.value = d.serial_number;
+        opt.textContent = `${d.name} (${d.product_name || d.model}) · ${d.online ? "在线" : "离线"}`;
+        sel.appendChild(opt);
+      }
+      if (selectedSn && cloudDevices.some(d => d.serial_number === selectedSn)) {
+        sel.value = selectedSn;
+      }
+    }
+
+    function onCloudDeviceSelect() {
+      const sn = document.getElementById("cfg-cloud-device-select").value;
+      const d = cloudDevices.find(x => x.serial_number === sn);
+      if (!d) return;
+      document.getElementById("cfg-printer-sn").value = d.serial_number;
+      document.getElementById("cfg-printer-model").value = d.model || "a1";
+      document.getElementById("cfg-cloud-printer-name").value = d.name || "";
+      document.getElementById("cfg-printer-name").value = d.name || "";
+      if (d.access_code) {
+        document.getElementById("cfg-printer-code").value = d.access_code;
+      }
+      document.getElementById("cloud-device-meta").textContent =
+        `已选 SN: ${d.serial_number}${d.access_code ? " · 已自动获取 8 位访问码" : ""}（记得点底部保存生效）`;
+    }
+
+    async function sendCloudCode() {
+      const region = document.getElementById("cfg-cloud-region").value;
+      const account = document.getElementById("cfg-cloud-account").value.trim();
+      if (!account) {
+        showToast("⚠️ 请输入绑定的手机号或邮箱");
+        return;
+      }
+      const btn = document.getElementById("btn-cloud-send");
+      btn.disabled = true;
+      btn.textContent = "发送中...";
+      try {
+        const res = await fetch("/api/cloud/send-code", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ region, account }),
+        });
+        const data = await res.json();
+        showToast((data.ok ? "✅ " : "⚠️ ") + (data.message || "请求完成"));
+        if (data.ok) {
+          let sec = 60;
+          if (cloudCodeTimer) clearInterval(cloudCodeTimer);
+          btn.textContent = `${sec}s 后重试`;
+          cloudCodeTimer = setInterval(() => {
+            sec -= 1;
+            if (sec <= 0) {
+              clearInterval(cloudCodeTimer);
+              cloudCodeTimer = null;
+              btn.disabled = false;
+              btn.textContent = "获取验证码";
+            } else {
+              btn.textContent = `${sec}s 后重试`;
+            }
+          }, 1000);
+          return;
+        }
+      } catch (e) {
+        showToast("❌ 发送验证码失败: " + e.message);
+      }
+      btn.disabled = false;
+      btn.textContent = "获取验证码";
+    }
+
+    async function verifyCloudLogin() {
+      const region = document.getElementById("cfg-cloud-region").value;
+      const account = document.getElementById("cfg-cloud-account").value.trim();
+      const code = document.getElementById("cfg-cloud-code").value.trim();
+      if (!account || !code) {
+        showToast("⚠️ 请填写账号与验证码");
+        return;
+      }
+      const btn = document.getElementById("btn-cloud-verify");
+      btn.disabled = true;
+      btn.textContent = "验证中...";
+      try {
+        const res = await fetch("/api/cloud/verify", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ region, account, code }),
+        });
+        const data = await res.json();
+        showToast((data.ok ? "✅ " : "❌ ") + (data.message || "验证结束"));
+        if (data.ok) {
+          cloudLoggedIn = true;
+          cloudAccount = data.account || account;
+          cloudUid = data.uid || "";
+          cloudDevices = data.devices || [];
+          const p = data.printer || {};
+          cloudToken = p.cloud_token || "saved";
+          document.getElementById("cfg-printer-sn").value = p.serial_number || "";
+          document.getElementById("cfg-printer-model").value = p.model || "a1";
+          document.getElementById("cfg-printer-code").value = p.access_code || "";
+          document.getElementById("cfg-printer-name").value = p.name || "";
+          document.getElementById("cfg-cloud-printer-name").value = p.name || "";
+          document.getElementById("cfg-cloud-printer-ip").value = p.ip || "";
+          document.getElementById("cfg-cloud-code").value = "";
+          renderCloudDeviceSelect(p.serial_number || "");
+          renderPrinterModeUI();
+          pollStatus();
+        }
+      } catch (e) {
+        showToast("❌ 登录请求失败: " + e.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "验证并登录";
+      }
+    }
+
+    async function refreshCloudDevices() {
+      try {
+        const res = await fetch("/api/cloud/devices");
+        const data = await res.json();
+        if (data.ok) {
+          cloudDevices = data.devices || [];
+          renderCloudDeviceSelect(document.getElementById("cfg-printer-sn").value.trim());
+          showToast("✅ " + data.message);
+        } else {
+          showToast("⚠️ " + (data.message || "刷新失败"));
+        }
+      } catch (e) {
+        showToast("❌ 刷新失败: " + e.message);
+      }
+    }
+
+    async function logoutCloud() {
+      if (!confirm("确定退出当前拓竹账号吗？")) return;
+      await fetch("/api/cloud/logout", { method: "POST" });
+      cloudLoggedIn = false;
+      cloudToken = "";
+      cloudUid = "";
+      cloudAccount = "";
+      cloudDevices = [];
+      renderPrinterModeUI();
+      showToast("已退出拓竹账号");
+      pollStatus();
     }
 
     async function openRecordingDir() {
@@ -1152,6 +1495,30 @@
       document.getElementById("cfg-printer-ip").value = cfg.printer.ip || "";
       document.getElementById("cfg-printer-sn").value = cfg.printer.serial_number || "";
       document.getElementById("cfg-printer-code").value = cfg.printer.access_code || "";
+      document.getElementById("cfg-cloud-region").value = cfg.printer.cloud_region || "cn";
+      document.getElementById("cfg-cloud-account").value = cfg.printer.cloud_account || "";
+      document.getElementById("cfg-cloud-printer-ip").value = cfg.printer.ip || "";
+      document.getElementById("cfg-cloud-printer-name").value = cfg.printer.name || "";
+
+      cloudAccount = cfg.printer.cloud_account || "";
+      cloudUid = cfg.printer.cloud_uid || "";
+      cloudToken = cfg.printer.cloud_token || "";
+      cloudLoggedIn = !!(cloudToken && cloudUid);
+
+      if (cfg.printer.connection_mode === "cloud" || cfg.printer.connection_mode === "lan") {
+        currentConnectionMode = cfg.printer.connection_mode;
+      } else if (cfg.printer.ip || cfg.printer.access_code) {
+        currentConnectionMode = "lan";
+      } else {
+        currentConnectionMode = "";
+        // First-time onboarding: expand panel-printer so user picks mode right away
+        document.getElementById("panel-printer").classList.remove("collapsed");
+      }
+      renderCloudDeviceSelect(cfg.printer.serial_number || "");
+      renderPrinterModeUI();
+      if (currentConnectionMode === "cloud" && cloudLoggedIn) {
+        refreshCloudDevices();
+      }
 
       const activeProvider = cfg.ai.provider || "gemini";
       currentProvider = activeProvider;
@@ -1400,15 +1767,27 @@
 
     async function saveConfig() {
       stashCurrentProviderProfile();
+      const isCloud = currentConnectionMode === "cloud";
+      const printerName = (isCloud
+        ? document.getElementById("cfg-cloud-printer-name").value
+        : document.getElementById("cfg-printer-name").value).trim() || "Bambu Lab A1";
+      const printerIp = (isCloud
+        ? document.getElementById("cfg-cloud-printer-ip").value
+        : document.getElementById("cfg-printer-ip").value).trim();
       const payload = {
         printer: {
-          name: document.getElementById("cfg-printer-name").value.trim() || "Bambu Lab A1",
+          connection_mode: currentConnectionMode || "lan",
+          name: printerName,
           model: document.getElementById("cfg-printer-model").value || "a1",
-          ip: document.getElementById("cfg-printer-ip").value.trim(),
+          ip: printerIp,
           serial_number: document.getElementById("cfg-printer-sn").value.trim(),
           access_code: document.getElementById("cfg-printer-code").value.trim(),
           camera_port: 6000,
           mqtt_port: 8883,
+          cloud_region: document.getElementById("cfg-cloud-region").value || "cn",
+          cloud_account: cloudAccount || document.getElementById("cfg-cloud-account").value.trim(),
+          cloud_uid: cloudUid,
+          cloud_token: cloudToken,
         },
         ai: {
           enabled: document.getElementById("cfg-ai-enabled").checked,

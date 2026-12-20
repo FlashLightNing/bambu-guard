@@ -9,13 +9,17 @@ from typing import Any, Optional
 
 import paho.mqtt.client as mqtt
 
+from .bambu_cloud import get_cloud_endpoints
 from .config import PrinterConfig
 
 logger = logging.getLogger("bambuguard.mqtt")
 
 
 class BambuMQTTClient:
-    """Direct LAN MQTT client for Bambu Lab printers (TLS port 8883)."""
+    """Unified Bambu Lab MQTT client supporting both:
+    - LAN Developer Mode (direct TLS to printer IP:8883, user `bblp` + access_code)
+    - Bambu Cloud Account Mode (TLS to cn/us.mqtt.bambulab.com:8883, user `u_{uid}` + cloud_token)
+    """
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
@@ -42,21 +46,41 @@ class BambuMQTTClient:
     def start(self, cfg: PrinterConfig) -> None:
         self.stop()
         self._cfg = cfg
-        if not cfg.ip or not cfg.serial_number or not cfg.access_code:
-            with self._lock:
-                self._connected = False
-                self._last_error = "未配置打印机 IP / SN / 访问码"
-            return
+        use_cloud = cfg.connection_mode == "cloud"
+
+        if use_cloud:
+            if not cfg.serial_number or not cfg.cloud_token or not cfg.cloud_uid:
+                with self._lock:
+                    self._connected = False
+                    self._last_error = "请先登录拓竹账号并选择打印机"
+                return
+            host = get_cloud_endpoints(cfg.cloud_region)["mqtt_host"]
+            port = 8883
+            username = f"u_{cfg.cloud_uid.strip()}"
+            password = cfg.cloud_token.strip()
+        else:
+            if not cfg.ip or not cfg.serial_number or not cfg.access_code:
+                with self._lock:
+                    self._connected = False
+                    self._last_error = "未配置打印机 IP / SN / 访问码"
+                return
+            host = cfg.ip.strip()
+            port = cfg.mqtt_port or 8883
+            username = "bblp"
+            password = cfg.access_code.strip()
 
         client = mqtt.Client(
             callback_api_version=mqtt.CallbackAPIVersion.VERSION2,
             client_id=f"bambuguard-{int(time.time())}",
             protocol=mqtt.MQTTv311,
         )
-        client.username_pw_set("bblp", cfg.access_code.strip())
-        client.tls_set(cert_reqs=ssl.CERT_NONE)
-        client.tls_insecure_set(True)
-        client.reconnect_delay_set(min_delay=2, max_delay=30)
+        client.username_pw_set(username, password)
+        if use_cloud:
+            client.tls_set(cert_reqs=ssl.CERT_REQUIRED)
+        else:
+            client.tls_set(cert_reqs=ssl.CERT_NONE)
+            client.tls_insecure_set(True)
+        client.reconnect_delay_set(min_delay=3, max_delay=30)
 
         client.on_connect = self._on_connect
         client.on_disconnect = self._on_disconnect
@@ -64,10 +88,10 @@ class BambuMQTTClient:
 
         self._client = client
         try:
-            client.connect_async(cfg.ip.strip(), cfg.mqtt_port or 8883, keepalive=30)
+            client.connect_async(host, port, keepalive=45)
             client.loop_start()
         except Exception as exc:
-            logger.warning("MQTT start failed: %s", exc)
+            logger.warning("MQTT start failed (%s): %s", host, exc)
             with self._lock:
                 self._connected = False
                 self._last_error = str(exc)

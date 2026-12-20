@@ -178,6 +178,7 @@ const Map<String, String> kNotifyChannels = {
 
 class PrinterConfig {
   const PrinterConfig({
+    this.connectionMode = '', // '' (unselected) | 'lan' | 'cloud'
     this.name = 'Bambu Lab A1',
     this.model = 'a1',
     this.ip = '',
@@ -185,8 +186,13 @@ class PrinterConfig {
     this.accessCode = '',
     this.cameraPort = 6000,
     this.mqttPort = 8883,
+    this.cloudRegion = 'cn', // 'cn' | 'global'
+    this.cloudAccount = '',
+    this.cloudUid = '',
+    this.cloudToken = '',
   });
 
+  final String connectionMode;
   final String name;
   final String model;
   final String ip;
@@ -194,18 +200,35 @@ class PrinterConfig {
   final String accessCode;
   final int cameraPort;
   final int mqttPort;
+  final String cloudRegion;
+  final String cloudAccount;
+  final String cloudUid;
+  final String cloudToken;
+
+  bool get isCloudMode => connectionMode == 'cloud';
+
+  bool get isCloudLoggedIn =>
+      cloudToken.trim().isNotEmpty && cloudUid.trim().isNotEmpty;
 
   PrinterModelMeta get modelMeta =>
       kPrinterModels[model] ?? kPrinterModels['a1']!;
 
-  bool get isCameraConfigured => ip.trim().isNotEmpty && accessCode.trim().isNotEmpty;
+  bool get isCameraConfigured =>
+      ip.trim().isNotEmpty && accessCode.trim().isNotEmpty;
 
-  bool get isMqttConfigured =>
-      ip.trim().isNotEmpty &&
-      serialNumber.trim().isNotEmpty &&
-      accessCode.trim().isNotEmpty;
+  bool get isMqttConfigured {
+    if (isCloudMode) {
+      return serialNumber.trim().isNotEmpty &&
+          cloudUid.trim().isNotEmpty &&
+          cloudToken.trim().isNotEmpty;
+    }
+    return ip.trim().isNotEmpty &&
+        serialNumber.trim().isNotEmpty &&
+        accessCode.trim().isNotEmpty;
+  }
 
   PrinterConfig copyWith({
+    String? connectionMode,
     String? name,
     String? model,
     String? ip,
@@ -213,8 +236,13 @@ class PrinterConfig {
     String? accessCode,
     int? cameraPort,
     int? mqttPort,
+    String? cloudRegion,
+    String? cloudAccount,
+    String? cloudUid,
+    String? cloudToken,
   }) {
     return PrinterConfig(
+      connectionMode: connectionMode ?? this.connectionMode,
       name: name ?? this.name,
       model: model ?? this.model,
       ip: ip ?? this.ip,
@@ -222,10 +250,15 @@ class PrinterConfig {
       accessCode: accessCode ?? this.accessCode,
       cameraPort: cameraPort ?? this.cameraPort,
       mqttPort: mqttPort ?? this.mqttPort,
+      cloudRegion: cloudRegion ?? this.cloudRegion,
+      cloudAccount: cloudAccount ?? this.cloudAccount,
+      cloudUid: cloudUid ?? this.cloudUid,
+      cloudToken: cloudToken ?? this.cloudToken,
     );
   }
 
   Map<String, dynamic> toJson({bool includeSecrets = true}) => {
+        'connection_mode': connectionMode,
         'name': name,
         'model': model,
         'ip': ip,
@@ -233,35 +266,63 @@ class PrinterConfig {
         if (includeSecrets) 'access_code': accessCode,
         'camera_port': cameraPort,
         'mqtt_port': mqttPort,
+        'cloud_region': cloudRegion,
+        'cloud_account': cloudAccount,
+        'cloud_uid': cloudUid,
+        if (includeSecrets) 'cloud_token': cloudToken,
       };
 
   factory PrinterConfig.fromJson(Map<String, dynamic> json) {
     final modelKey = (json['model'] as String?) ?? 'a1';
+    final ip = (json['ip'] as String?) ?? '';
+    final accessCode = (json['access_code'] as String?) ?? '';
+    final rawMode = (json['connection_mode'] as String?) ?? '';
+    String resolvedMode;
+    if (rawMode == 'lan' || rawMode == 'cloud') {
+      resolvedMode = rawMode;
+    } else if (ip.trim().isNotEmpty || accessCode.trim().isNotEmpty) {
+      // Backward compatibility for existing LAN configs
+      resolvedMode = 'lan';
+    } else {
+      resolvedMode = '';
+    }
+    final region = (json['cloud_region'] as String?) ?? 'cn';
     return PrinterConfig(
+      connectionMode: resolvedMode,
       name: (json['name'] as String?) ?? 'Bambu Lab A1',
       model: kPrinterModels.containsKey(modelKey) ? modelKey : 'a1',
-      ip: (json['ip'] as String?) ?? '',
+      ip: ip,
       serialNumber: (json['serial_number'] as String?) ?? '',
-      accessCode: (json['access_code'] as String?) ?? '',
+      accessCode: accessCode,
       cameraPort: _parseInt(json['camera_port'], 6000),
       mqttPort: _parseInt(json['mqtt_port'], 8883),
+      cloudRegion: region == 'global' ? 'global' : 'cn',
+      cloudAccount: (json['cloud_account'] as String?) ?? '',
+      cloudUid: (json['cloud_uid'] as String?) ?? '',
+      cloudToken: (json['cloud_token'] as String?) ?? '',
     );
   }
 
   @override
   bool operator ==(Object other) {
     return other is PrinterConfig &&
+        other.connectionMode == connectionMode &&
         other.name == name &&
         other.model == model &&
         other.ip == ip &&
         other.serialNumber == serialNumber &&
         other.accessCode == accessCode &&
         other.cameraPort == cameraPort &&
-        other.mqttPort == mqttPort;
+        other.mqttPort == mqttPort &&
+        other.cloudRegion == cloudRegion &&
+        other.cloudAccount == cloudAccount &&
+        other.cloudUid == cloudUid &&
+        other.cloudToken == cloudToken;
   }
 
   @override
   int get hashCode => Object.hash(
+        connectionMode,
         name,
         model,
         ip,
@@ -269,6 +330,10 @@ class PrinterConfig {
         accessCode,
         cameraPort,
         mqttPort,
+        cloudRegion,
+        cloudAccount,
+        cloudUid,
+        cloudToken,
       );
 }
 

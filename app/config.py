@@ -139,6 +139,7 @@ PRINTER_MODELS: dict[str, dict[str, str]] = {
 
 
 class PrinterConfig(BaseModel):
+    connection_mode: Literal["", "lan", "cloud"] = ""
     name: str = "Bambu Lab A1"
     model: Literal["a1", "a1_mini", "p1p", "p1s", "x1c", "x1e", "h2d"] = "a1"
     ip: str = ""
@@ -146,6 +147,11 @@ class PrinterConfig(BaseModel):
     access_code: str = ""
     camera_port: int = 6000
     mqtt_port: int = 8883
+    # Bambu Cloud fields (used when connection_mode == "cloud")
+    cloud_region: Literal["cn", "global"] = "cn"
+    cloud_account: str = ""
+    cloud_uid: str = ""
+    cloud_token: str = ""
 
 
 class AIConfig(BaseModel):

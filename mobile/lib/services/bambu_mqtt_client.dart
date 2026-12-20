@@ -6,9 +6,11 @@ import 'package:mqtt_client/mqtt_server_client.dart';
 
 import '../models/app_config.dart';
 import '../models/printer_status.dart';
+import 'bambu_cloud_service.dart';
 
-/// Direct LAN MQTT client for Bambu Lab printers (TLS port 8883).
-/// 1:1 port of app/bambu_mqtt.py.
+/// Unified Bambu Lab MQTT client supporting both:
+/// - LAN Developer Mode (direct TLS to printer IP:8883, user `bblp` + access_code)
+/// - Bambu Cloud Account Mode (TLS to cn/us.mqtt.bambulab.com:8883, user `u_{uid}` + cloud_token)
 class BambuMqttClient {
   MqttServerClient? _client;
   PrinterConfig? _cfg;
@@ -31,9 +33,11 @@ class BambuMqttClient {
     _cfg = cfg;
     if (!cfg.isMqttConfigured) {
       _emit(
-        const PrinterStatus(
+        PrinterStatus(
           connected: false,
-          lastError: '未配置打印机 IP / 序列号(SN) / 访问码',
+          lastError: cfg.isCloudMode
+              ? '请先登录拓竹账号并选择绑定打印机'
+              : '未配置打印机 IP / 序列号(SN) / 访问码',
         ),
       );
       return;
@@ -78,23 +82,30 @@ class BambuMqttClient {
     if (!_running || gen != _generation || _cfg == null) return;
     _cleanupClient();
 
-    final ip = _cfg!.ip.trim();
-    final port = _cfg!.mqttPort > 0 ? _cfg!.mqttPort : 8883;
+    final useCloud = _cfg!.isCloudMode;
+    final host = useCloud
+        ? BambuCloudService.mqttHost(_cfg!.cloudRegion)
+        : _cfg!.ip.trim();
+    final port = useCloud ? 8883 : (_cfg!.mqttPort > 0 ? _cfg!.mqttPort : 8883);
     final sn = _cfg!.serialNumber.trim();
-    final accessCode = _cfg!.accessCode.trim();
+    final username = useCloud ? 'u_${_cfg!.cloudUid.trim()}' : 'bblp';
+    final password =
+        useCloud ? _cfg!.cloudToken.trim() : _cfg!.accessCode.trim();
 
     final clientId =
         'bambuguard-mobile-${DateTime.now().millisecondsSinceEpoch}';
-    final client = MqttServerClient.withPort(ip, clientId, port)
+    final client = MqttServerClient.withPort(host, clientId, port)
       ..logging(on: false)
       ..secure = true
-      ..keepAlivePeriod = 30
-      ..connectTimeoutPeriod = 8000
+      ..keepAlivePeriod = 45
+      ..connectTimeoutPeriod = 10000
       ..autoReconnect = false
       ..setProtocolV311();
     // Explicit `Object` parameter avoids mqtt_client's internal cast
     // `onBadCertificate as bool Function(Object)?` throwing a runtime TypeError.
-    client.onBadCertificate = (Object _) => true;
+    if (!useCloud) {
+      client.onBadCertificate = (Object _) => true;
+    }
 
     client.onDisconnected = () {
       if (!_running || gen != _generation) return;
@@ -104,13 +115,13 @@ class BambuMqttClient {
 
     client.connectionMessage = MqttConnectMessage()
         .withClientIdentifier(clientId)
-        .authenticateAs('bblp', accessCode)
+        .authenticateAs(username, password)
         .startClean();
 
     _client = client;
 
     try {
-      await client.connect('bblp', accessCode);
+      await client.connect(username, password);
       if (!_running || gen != _generation) {
         client.disconnect();
         return;

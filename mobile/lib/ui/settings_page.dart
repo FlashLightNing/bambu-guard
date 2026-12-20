@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -8,6 +9,7 @@ import '../models/app_config.dart';
 import '../models/printer_status.dart';
 import '../services/ai_detector.dart';
 import '../services/app_controller.dart';
+import '../services/bambu_cloud_service.dart';
 import 'qr_scanner_page.dart';
 import 'theme.dart';
 import 'top_toast.dart';
@@ -28,6 +30,7 @@ class SettingsPage extends StatefulWidget {
 
 class _SettingsPageState extends State<SettingsPage> {
   // Printer fields
+  late String _connectionMode; // '' | 'lan' | 'cloud'
   late String _printerModel;
   late TextEditingController _printerNameCtrl;
   late TextEditingController _printerIpCtrl;
@@ -35,6 +38,19 @@ class _SettingsPageState extends State<SettingsPage> {
   late TextEditingController _printerCodeCtrl;
   late TextEditingController _cameraPortCtrl;
   late TextEditingController _mqttPortCtrl;
+
+  // Bambu Cloud fields
+  late String _cloudRegion;
+  late TextEditingController _cloudAccountCtrl;
+  late TextEditingController _cloudCodeCtrl;
+  late String _cloudUid;
+  late String _cloudToken;
+  List<BambuCloudDevice> _cloudDevices = [];
+  bool _sendingCloudCode = false;
+  bool _verifyingCloud = false;
+  bool _refreshingCloudDevices = false;
+  int _cloudCountdown = 0;
+  Timer? _cloudCountdownTimer;
 
   // AI fields
   late bool _aiEnabled;
@@ -83,6 +99,7 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   void _loadFromConfig(AppConfig cfg) {
+    _connectionMode = cfg.printer.connectionMode;
     _printerModel = cfg.printer.model;
     _printerNameCtrl = TextEditingController(text: cfg.printer.name);
     _printerIpCtrl = TextEditingController(text: cfg.printer.ip);
@@ -92,6 +109,18 @@ class _SettingsPageState extends State<SettingsPage> {
         TextEditingController(text: cfg.printer.cameraPort.toString());
     _mqttPortCtrl =
         TextEditingController(text: cfg.printer.mqttPort.toString());
+
+    _cloudRegion = cfg.printer.cloudRegion;
+    _cloudAccountCtrl = TextEditingController(text: cfg.printer.cloudAccount);
+    _cloudCodeCtrl = TextEditingController();
+    _cloudUid = cfg.printer.cloudUid;
+    _cloudToken = cfg.printer.cloudToken;
+
+    if (_connectionMode == 'cloud' &&
+        _cloudToken.isNotEmpty &&
+        _cloudUid.isNotEmpty) {
+      Future.microtask(_refreshCloudDevices);
+    }
 
     _aiEnabled = cfg.ai.enabled;
     _aiProvider = cfg.ai.provider;
@@ -128,6 +157,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   void _applyConfigToControllers(AppConfig cfg) {
     setState(() {
+      _connectionMode = cfg.printer.connectionMode;
       _printerModel = cfg.printer.model;
       _printerNameCtrl.text = cfg.printer.name;
       _printerIpCtrl.text = cfg.printer.ip;
@@ -135,6 +165,10 @@ class _SettingsPageState extends State<SettingsPage> {
       _printerCodeCtrl.text = cfg.printer.accessCode;
       _cameraPortCtrl.text = cfg.printer.cameraPort.toString();
       _mqttPortCtrl.text = cfg.printer.mqttPort.toString();
+      _cloudRegion = cfg.printer.cloudRegion;
+      _cloudAccountCtrl.text = cfg.printer.cloudAccount;
+      _cloudUid = cfg.printer.cloudUid;
+      _cloudToken = cfg.printer.cloudToken;
 
       _aiEnabled = cfg.ai.enabled;
       _aiProvider = cfg.ai.provider;
@@ -178,6 +212,9 @@ class _SettingsPageState extends State<SettingsPage> {
     _printerCodeCtrl.dispose();
     _cameraPortCtrl.dispose();
     _mqttPortCtrl.dispose();
+    _cloudAccountCtrl.dispose();
+    _cloudCodeCtrl.dispose();
+    _cloudCountdownTimer?.cancel();
     _aiModelCtrl.dispose();
     _aiKeyCtrl.dispose();
     _aiBaseUrlCtrl.dispose();
@@ -232,6 +269,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
     return AppConfig(
       printer: PrinterConfig(
+        connectionMode: _connectionMode.isEmpty ? 'lan' : _connectionMode,
         name: _printerNameCtrl.text.trim().isEmpty
             ? 'Bambu Lab A1'
             : _printerNameCtrl.text.trim(),
@@ -241,6 +279,10 @@ class _SettingsPageState extends State<SettingsPage> {
         accessCode: _printerCodeCtrl.text.trim(),
         cameraPort: camPort,
         mqttPort: mqttPort,
+        cloudRegion: _cloudRegion,
+        cloudAccount: _cloudAccountCtrl.text.trim(),
+        cloudUid: _cloudUid,
+        cloudToken: _cloudToken,
       ),
       ai: AIConfig(
         enabled: _aiEnabled,
@@ -410,6 +452,130 @@ class _SettingsPageState extends State<SettingsPage> {
         _stashCurrentProviderFields();
       });
     }
+  }
+
+  bool get _isCloudLoggedIn =>
+      _cloudToken.trim().isNotEmpty && _cloudUid.trim().isNotEmpty;
+
+  Future<void> _sendCloudCode() async {
+    final acc = _cloudAccountCtrl.text.trim();
+    if (acc.isEmpty) {
+      _toast('请输入绑定的手机号或邮箱');
+      return;
+    }
+    setState(() => _sendingCloudCode = true);
+    try {
+      final (ok, msg) = await BambuCloudService.sendLoginCode(
+        region: _cloudRegion,
+        account: acc,
+      );
+      if (!mounted) return;
+      _toast(msg);
+      if (ok) {
+        _cloudCountdownTimer?.cancel();
+        setState(() => _cloudCountdown = 60);
+        _cloudCountdownTimer = Timer.periodic(const Duration(seconds: 1), (t) {
+          if (!mounted) {
+            t.cancel();
+            return;
+          }
+          if (_cloudCountdown <= 1) {
+            t.cancel();
+            setState(() => _cloudCountdown = 0);
+          } else {
+            setState(() => _cloudCountdown -= 1);
+          }
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _sendingCloudCode = false);
+    }
+  }
+
+  Future<void> _verifyCloudLogin() async {
+    final acc = _cloudAccountCtrl.text.trim();
+    final code = _cloudCodeCtrl.text.trim();
+    if (acc.isEmpty || code.isEmpty) {
+      _toast('请填写账号和验证码');
+      return;
+    }
+    setState(() => _verifyingCloud = true);
+    try {
+      final (ok, res, msg) = await BambuCloudService.verifyLoginCode(
+        region: _cloudRegion,
+        account: acc,
+        code: code,
+      );
+      if (!mounted) return;
+      _toast(msg);
+      if (ok && res != null) {
+        setState(() {
+          _connectionMode = 'cloud';
+          _cloudToken = res.accessToken;
+          _cloudUid = res.uid;
+          _cloudDevices = res.devices;
+          _cloudCodeCtrl.clear();
+          if (res.devices.isNotEmpty) {
+            final first = res.devices.first;
+            _printerSnCtrl.text = first.serialNumber;
+            _printerNameCtrl.text = first.name;
+            _printerModel = first.modelKey;
+            if (first.accessCode.isNotEmpty) {
+              _printerCodeCtrl.text = first.accessCode;
+            }
+          }
+        });
+        await widget.controller.updateConfig(_collectConfig());
+      }
+    } finally {
+      if (mounted) setState(() => _verifyingCloud = false);
+    }
+  }
+
+  Future<void> _refreshCloudDevices() async {
+    if (!_isCloudLoggedIn) return;
+    setState(() => _refreshingCloudDevices = true);
+    try {
+      final (ok, uid, list, msg) = await BambuCloudService.fetchDevices(
+        region: _cloudRegion,
+        token: _cloudToken,
+      );
+      if (!mounted) return;
+      if (ok) {
+        setState(() {
+          if (uid.isNotEmpty) _cloudUid = uid;
+          _cloudDevices = list;
+        });
+      }
+      _toast(msg);
+    } finally {
+      if (mounted) setState(() => _refreshingCloudDevices = false);
+    }
+  }
+
+  Future<void> _logoutCloud() async {
+    setState(() {
+      _cloudToken = '';
+      _cloudUid = '';
+      _cloudDevices = [];
+    });
+    await widget.controller.updateConfig(_collectConfig());
+    _toast('已退出拓竹账号');
+  }
+
+  void _onCloudDevicePicked(String sn) {
+    final idx = _cloudDevices.indexWhere((d) => d.serialNumber == sn);
+    if (idx < 0) return;
+    final d = _cloudDevices[idx];
+    setState(() {
+      _printerSnCtrl.text = d.serialNumber;
+      _printerNameCtrl.text = d.name;
+      _printerModel = d.modelKey;
+      if (d.accessCode.isNotEmpty) {
+        _printerCodeCtrl.text = d.accessCode;
+      }
+    });
+    _toast('已选 ${d.name}（自动带出 SN${d.accessCode.isNotEmpty ? '与 8 位访问码' : ''}）');
   }
 
   Future<void> _scanRemotePairQr() async {
@@ -666,121 +832,27 @@ class _SettingsPageState extends State<SettingsPage> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(14, 12, 14, 96),
         children: [
-          // 1. Printer LAN config
+          // 1. Printer Connection Config (Mode picker -> dedicated mode form + subtle switch link)
           _SectionCard(
-            title: '1. 打印机局域网接入',
-            trailing: FilledButton.tonalIcon(
-              onPressed: _scanning ? null : _scanLanPrinters,
-              icon: _scanning
-                  ? const SizedBox(
-                      width: 14,
-                      height: 14,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.radar, size: 16),
-              label: Text(_scanning ? '扫描中...' : '自动扫描'),
-            ),
-            child: Column(
-              children: [
-                DropdownButtonFormField<String>(
-                  initialValue: _printerModel,
-                  decoration: const InputDecoration(labelText: '打印机机型'),
-                  items: kPrinterModels.values
-                      .map(
-                        (m) => DropdownMenuItem(
-                          value: m.key,
-                          child: Text(m.label),
-                        ),
-                      )
-                      .toList(),
-                  onChanged: (v) {
-                    if (v != null) setState(() => _printerModel = v);
-                  },
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _printerNameCtrl,
-                  decoration: const InputDecoration(
-                    labelText: '自定义名称',
-                    hintText: 'Bambu Lab A1',
+            title: '1. 打印机接入配置',
+            trailing: _connectionMode.isEmpty
+                ? null
+                : FilledButton.tonalIcon(
+                    onPressed: _scanning ? null : _scanLanPrinters,
+                    icon: _scanning
+                        ? const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.radar, size: 16),
+                    label: Text(_scanning ? '扫描中...' : '自动扫描'),
                   ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _printerIpCtrl,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  decoration: const InputDecoration(
-                    labelText: '局域网 IP',
-                    hintText: '192.168.31.56',
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _printerCodeCtrl,
-                  obscureText: _hideAccessCode,
-                  decoration: InputDecoration(
-                    labelText: '局域网访问码 (8 位 Access Code)',
-                    hintText: '在打印机「仅局域网模式」页查看',
-                    suffixIcon: IconButton(
-                      icon: Icon(
-                        _hideAccessCode
-                            ? Icons.visibility_off_outlined
-                            : Icons.visibility_outlined,
-                      ),
-                      onPressed: () =>
-                          setState(() => _hideAccessCode = !_hideAccessCode),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _printerSnCtrl,
-                  decoration: const InputDecoration(
-                    labelText: '设备序列号 (SN)',
-                    hintText: '03900D...（用于 MQTT 状态与暂停）',
-                  ),
-                ),
-                const SizedBox(height: 8),
-                ExpansionTile(
-                  tilePadding: EdgeInsets.zero,
-                  title: const Text(
-                    '高级端口设置（通常无需修改）',
-                    style: TextStyle(fontSize: 13, color: AppColors.muted),
-                  ),
-                  children: [
-                    const SizedBox(height: 6),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: _cameraPortCtrl,
-                            keyboardType: TextInputType.number,
-                            decoration: const InputDecoration(
-                              labelText: '摄像头端口',
-                              hintText: '6000',
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: TextField(
-                            controller: _mqttPortCtrl,
-                            keyboardType: TextInputType.number,
-                            decoration: const InputDecoration(
-                              labelText: 'MQTT 端口',
-                              hintText: '8883',
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                  ],
-                ),
-              ],
-            ),
+            child: _connectionMode.isEmpty
+                ? _buildPrinterModePicker()
+                : (_connectionMode == 'cloud'
+                    ? _buildCloudPrinterForm()
+                    : _buildLanPrinterForm()),
           ),
           const SizedBox(height: 14),
 
@@ -1264,6 +1336,417 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildPrinterModePicker() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          '请先选择一种打印机接入方式（选完后只展示对应配置，后续可随时切换）：',
+          style: TextStyle(fontSize: 12, color: AppColors.muted),
+        ),
+        const SizedBox(height: 10),
+        _modeChoiceCard(
+          title: '方式一：开发者模式（局域网直连）',
+          badge: '官方开放',
+          badgeColor: AppColors.blue,
+          desc: '零账号风险、完全本地离线运行。填写局域网 IP、SN 与 8 位访问码（新版固件自动暂停需开启开发者模式）。',
+          onTap: () => setState(() => _connectionMode = 'lan'),
+        ),
+        const SizedBox(height: 10),
+        _modeChoiceCard(
+          title: '方式二：登录拓竹账号（免开发者模式）',
+          badge: '保留官方 App',
+          badgeColor: AppColors.accent,
+          desc: '无需开开发者模式即可自动暂停打印，官方 Bambu Handy 照常使用。支持手机/邮箱验证码登录并自动拉取设备与访问码。',
+          onTap: () => setState(() => _connectionMode = 'cloud'),
+        ),
+      ],
+    );
+  }
+
+  Widget _modeChoiceCard({
+    required String title,
+    required String badge,
+    required Color badgeColor,
+    required String desc,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(13),
+        decoration: BoxDecoration(
+          color: AppColors.surface2,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: AppColors.border),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    title,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: badgeColor.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    badge,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: badgeColor,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 5),
+            Text(
+              desc,
+              style: const TextStyle(
+                fontSize: 12,
+                color: AppColors.muted,
+                height: 1.4,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSubtleModeSwitchFooter(String currentLabel) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Container(
+        padding: const EdgeInsets.only(top: 8),
+        decoration: const BoxDecoration(
+          border: Border(
+            top: BorderSide(color: AppColors.border, width: 0.7),
+          ),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              '当前：$currentLabel',
+              style: const TextStyle(fontSize: 11.5, color: Color(0xFF64748B)),
+            ),
+            GestureDetector(
+              onTap: () => setState(() => _connectionMode = ''),
+              child: const Text(
+                '切换接入方式',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  color: Color(0xFF64748B),
+                  decoration: TextDecoration.underline,
+                  decorationColor: Color(0xFF64748B),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLanPrinterForm() {
+    return Column(
+      children: [
+        DropdownButtonFormField<String>(
+          initialValue: _printerModel,
+          decoration: const InputDecoration(labelText: '打印机机型'),
+          items: kPrinterModels.values
+              .map(
+                (m) => DropdownMenuItem(
+                  value: m.key,
+                  child: Text(m.label),
+                ),
+              )
+              .toList(),
+          onChanged: (v) {
+            if (v != null) setState(() => _printerModel = v);
+          },
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _printerNameCtrl,
+          decoration: const InputDecoration(
+            labelText: '自定义名称',
+            hintText: 'Bambu Lab A1',
+          ),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _printerIpCtrl,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: const InputDecoration(
+            labelText: '局域网 IP',
+            hintText: '192.168.31.56',
+          ),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _printerCodeCtrl,
+          obscureText: _hideAccessCode,
+          decoration: InputDecoration(
+            labelText: '局域网访问码 (8 位 Access Code)',
+            hintText: '在打印机「仅局域网模式」页查看',
+            suffixIcon: IconButton(
+              icon: Icon(
+                _hideAccessCode
+                    ? Icons.visibility_off_outlined
+                    : Icons.visibility_outlined,
+              ),
+              onPressed: () =>
+                  setState(() => _hideAccessCode = !_hideAccessCode),
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _printerSnCtrl,
+          decoration: const InputDecoration(
+            labelText: '设备序列号 (SN)',
+            hintText: '03900D...（用于 MQTT 状态与暂停）',
+          ),
+        ),
+        const SizedBox(height: 6),
+        ExpansionTile(
+          tilePadding: EdgeInsets.zero,
+          title: const Text(
+            '高级端口设置（通常无需修改）',
+            style: TextStyle(fontSize: 13, color: AppColors.muted),
+          ),
+          children: [
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _cameraPortCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: '摄像头端口',
+                      hintText: '6000',
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: TextField(
+                    controller: _mqttPortCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'MQTT 端口',
+                      hintText: '8883',
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+        _buildSubtleModeSwitchFooter('开发者模式（局域网）'),
+      ],
+    );
+  }
+
+  Widget _buildCloudPrinterForm() {
+    final currentSn = _printerSnCtrl.text.trim();
+    final hasMatchedDevice =
+        _cloudDevices.any((d) => d.serialNumber == currentSn);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (!_isCloudLoggedIn) ...[
+          DropdownButtonFormField<String>(
+            initialValue: _cloudRegion,
+            decoration: const InputDecoration(labelText: '拓竹账号区域'),
+            items: const [
+              DropdownMenuItem(value: 'cn', child: Text('中国大陆区 (bambulab.cn)')),
+              DropdownMenuItem(value: 'global', child: Text('国际区 (bambulab.com)')),
+            ],
+            onChanged: (v) {
+              if (v != null) setState(() => _cloudRegion = v);
+            },
+          ),
+          const SizedBox(height: 12),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _cloudAccountCtrl,
+                  decoration: const InputDecoration(
+                    labelText: '手机号或邮箱（微信用户填绑定手机号）',
+                    hintText: '138xxxxxxxx / email',
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              SizedBox(
+                height: 48,
+                child: FilledButton.tonal(
+                  onPressed: (_sendingCloudCode || _cloudCountdown > 0)
+                      ? null
+                      : _sendCloudCode,
+                  child: Text(
+                    _sendingCloudCode
+                        ? '发送中'
+                        : (_cloudCountdown > 0
+                            ? '${_cloudCountdown}s'
+                            : '获取验证码'),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _cloudCodeCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: '短信 / 邮箱验证码',
+                    hintText: '输入 6 位验证码',
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              SizedBox(
+                height: 48,
+                child: FilledButton(
+                  onPressed: _verifyingCloud ? null : _verifyCloudLogin,
+                  child: Text(_verifyingCloud ? '登录中' : '验证登录'),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'Token 仅加密保存在你本机 Keychain/Keystore，直连拓竹云 MQTT 实现免开发者模式自动暂停。',
+            style: TextStyle(fontSize: 11.5, color: AppColors.muted),
+          ),
+        ] else ...[
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: AppColors.accent.withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: AppColors.accent.withValues(alpha: 0.35),
+              ),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.verified_user,
+                    size: 16, color: AppColors.accent),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '已登录：${_cloudAccountCtrl.text.trim().isNotEmpty ? _cloudAccountCtrl.text.trim() : '拓竹账号'}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFFBBF7D0),
+                    ),
+                  ),
+                ),
+                TextButton(
+                  onPressed:
+                      _refreshingCloudDevices ? null : _refreshCloudDevices,
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  child: Text(_refreshingCloudDevices ? '刷新中' : '刷新设备'),
+                ),
+                TextButton(
+                  onPressed: _logoutCloud,
+                  style: TextButton.styleFrom(
+                    foregroundColor: AppColors.danger,
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  child: const Text('退出'),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          if (_cloudDevices.isNotEmpty) ...[
+            DropdownButtonFormField<String>(
+              initialValue: hasMatchedDevice
+                  ? currentSn
+                  : _cloudDevices.first.serialNumber,
+              decoration: const InputDecoration(
+                labelText: '选择绑定打印机（自动带出 SN 与访问码）',
+              ),
+              items: _cloudDevices
+                  .map(
+                    (d) => DropdownMenuItem(
+                      value: d.serialNumber,
+                      child: Text(
+                        '${d.name} (${d.productName.isEmpty ? d.modelKey : d.productName})',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  )
+                  .toList(),
+              onChanged: (v) {
+                if (v != null) _onCloudDevicePicked(v);
+              },
+            ),
+            const SizedBox(height: 12),
+          ],
+          TextField(
+            controller: _printerIpCtrl,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: const InputDecoration(
+              labelText: '局域网 IP（用于 6000 端口实时画面，可点右上角自动扫描）',
+              hintText: '192.168.31.56',
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _printerNameCtrl,
+            decoration: const InputDecoration(
+              labelText: '自定义名称',
+              hintText: 'Bambu Lab A1',
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            '已绑定 SN: ${currentSn.isEmpty ? "未选择" : currentSn} · 状态与暂停走拓竹云（免开发者模式），画面走局域网 6000 端口。',
+            style: const TextStyle(fontSize: 11.5, color: AppColors.muted),
+          ),
+        ],
+        _buildSubtleModeSwitchFooter('拓竹账号模式（免开发者模式）'),
+      ],
     );
   }
 }

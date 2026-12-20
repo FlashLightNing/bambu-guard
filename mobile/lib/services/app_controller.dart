@@ -123,7 +123,9 @@ class AppController extends ChangeNotifier {
   InspectionRecord? get lastRecord => history.isNotEmpty ? history.first : null;
 
   bool get isCurrentLinkConfigured =>
-      _config.printer.isCameraConfigured || _config.remote.isConfigured;
+      _config.printer.isCameraConfigured ||
+      _config.printer.isMqttConfigured ||
+      _config.remote.isConfigured;
 
   Future<void> init() async {
     if (_initialized) return;

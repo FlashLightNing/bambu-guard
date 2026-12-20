@@ -19,6 +19,7 @@ from pydantic import BaseModel
 
 from .ai_detector import list_provider_models
 from .bambu_camera import BambuCameraClient
+from .bambu_cloud import fetch_cloud_devices, send_login_code, verify_login_code
 from .bambu_mqtt import BambuMQTTClient
 from .config import (
     AppConfig,
@@ -125,6 +126,17 @@ class ModelListRequest(BaseModel):
     base_url: str = ""
 
 
+class CloudSendCodeRequest(BaseModel):
+    region: Literal["cn", "global"] = "cn"
+    account: str
+
+
+class CloudVerifyRequest(BaseModel):
+    region: Literal["cn", "global"] = "cn"
+    account: str
+    code: str
+
+
 @app.get("/", response_class=HTMLResponse)
 async def index():
     return FileResponse(STATIC_DIR / "index.html")
@@ -150,6 +162,14 @@ async def update_config(new_cfg: AppConfig, request: Request):
     old_printer = old_cfg.printer.model_dump()
     if not new_cfg.remote.access_token.strip():
         new_cfg.remote.access_token = old_cfg.remote.access_token or secrets.token_urlsafe(24)
+    # Preserve cloud token/uid if client didn't echo them back when staying in cloud mode
+    if new_cfg.printer.connection_mode == "cloud":
+        if not new_cfg.printer.cloud_token.strip() and old_cfg.printer.cloud_token:
+            new_cfg.printer.cloud_token = old_cfg.printer.cloud_token
+        if not new_cfg.printer.cloud_uid.strip() and old_cfg.printer.cloud_uid:
+            new_cfg.printer.cloud_uid = old_cfg.printer.cloud_uid
+        if not new_cfg.printer.cloud_account.strip() and old_cfg.printer.cloud_account:
+            new_cfg.printer.cloud_account = old_cfg.printer.cloud_account
     saved = config_store.save(new_cfg)
     if saved.printer.model_dump() != old_printer:
         camera_client.start(saved.printer)
@@ -288,6 +308,70 @@ async def open_recording_dir():
     else:
         subprocess.Popen(["xdg-open", path_str])
     return {"ok": True, "dir": path_str}
+
+
+@app.post("/api/cloud/send-code")
+async def cloud_send_code(req: CloudSendCodeRequest):
+    ok, msg = await send_login_code(req.region, req.account)
+    return {"ok": ok, "message": msg}
+
+
+@app.post("/api/cloud/verify")
+async def cloud_verify(req: CloudVerifyRequest):
+    ok, data, msg = await verify_login_code(req.region, req.account, req.code)
+    if not ok:
+        return {"ok": False, "message": msg}
+    cfg = config_store.get()
+    cfg.printer.connection_mode = "cloud"
+    cfg.printer.cloud_region = req.region
+    cfg.printer.cloud_account = data["account"]
+    cfg.printer.cloud_uid = data["uid"]
+    cfg.printer.cloud_token = data["access_token"]
+    devices = data.get("devices") or []
+    if devices:
+        first = devices[0]
+        if not cfg.printer.serial_number or all(d["serial_number"] != cfg.printer.serial_number for d in devices):
+            cfg.printer.serial_number = first["serial_number"]
+            cfg.printer.name = first["name"]
+            cfg.printer.model = first["model"]  # type: ignore[assignment]
+            if first.get("access_code"):
+                cfg.printer.access_code = first["access_code"]
+    saved = config_store.save(cfg)
+    camera_client.start(saved.printer)
+    mqtt_client.start(saved.printer)
+    return {
+        "ok": True,
+        "message": msg,
+        "account": saved.printer.cloud_account,
+        "region": saved.printer.cloud_region,
+        "uid": saved.printer.cloud_uid,
+        "devices": devices,
+        "printer": saved.printer.model_dump(),
+    }
+
+
+@app.get("/api/cloud/devices")
+async def cloud_list_devices():
+    cfg = config_store.get()
+    ok, uid, devices, msg = await fetch_cloud_devices(
+        cfg.printer.cloud_region,
+        cfg.printer.cloud_token,
+    )
+    if ok and uid and uid != cfg.printer.cloud_uid:
+        cfg.printer.cloud_uid = uid
+        config_store.save(cfg)
+    return {"ok": ok, "message": msg, "devices": devices}
+
+
+@app.post("/api/cloud/logout")
+async def cloud_logout():
+    cfg = config_store.get()
+    cfg.printer.cloud_token = ""
+    cfg.printer.cloud_uid = ""
+    cfg.printer.cloud_account = ""
+    config_store.save(cfg)
+    mqtt_client.stop()
+    return {"ok": True, "message": "已退出拓竹账号"}
 
 
 @app.post("/api/ai/models")
