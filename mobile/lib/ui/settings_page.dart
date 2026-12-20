@@ -1381,19 +1381,29 @@ class _SettingsPageState extends State<SettingsPage> {
       children: [
         _modeChoiceCard(
           title: '方式一：开发者模式',
-          badge: '官方支持',
+          badge: '官方开放',
           badgeColor: AppColors.blue,
-          pro: '✓ 本地直连 · 零账号风险',
-          risk: '⚠ 自动暂停需开开发者模式（断开官方 App）',
+          items: const [
+            (true, '局域网监控（实时画面 + AI 告警）'),
+            (true, '离家监控（需桌面端开启远程隧道）'),
+            (true, '炒面自动中断（需开开发者模式）'),
+            (false, '官方 Bambu Handy 远程控制'),
+            (true, '无账号风险（本地离线）'),
+          ],
           onTap: () => setState(() => _connectionMode = 'lan'),
         ),
         const SizedBox(height: 10),
         _modeChoiceCard(
-          title: '方式二：拓竹账号',
+          title: '方式二：登录拓竹账号',
           badge: '免开发者模式',
           badgeColor: AppColors.accent,
-          pro: '✓ 保留官方 App · 免填 SN / 访问码',
-          risk: '⚠ 非官方公开接口（官方更新可能失效）',
+          items: const [
+            (true, '局域网监控（实时画面 + AI 告警）'),
+            (true, '离家监控（需桌面端开启远程隧道）'),
+            (true, '炒面自动中断（免开开发者模式）'),
+            (true, '官方 Bambu Handy 远程控制'),
+            (false, '存在账号风险（非官方接口）'),
+          ],
           onTap: () => setState(() => _connectionMode = 'cloud'),
         ),
       ],
@@ -1404,8 +1414,7 @@ class _SettingsPageState extends State<SettingsPage> {
     required String title,
     required String badge,
     required Color badgeColor,
-    required String pro,
-    required String risk,
+    required List<(bool, String)> items,
     required VoidCallback onTap,
   }) {
     return InkWell(
@@ -1453,22 +1462,36 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
               ],
             ),
-            const SizedBox(height: 6),
-            Text(
-              pro,
-              style: const TextStyle(
-                fontSize: 12,
-                color: Color(0xFFCBD5E1),
-                height: 1.4,
-              ),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              risk,
-              style: const TextStyle(
-                fontSize: 11.5,
-                color: AppColors.warn,
-                height: 1.4,
+            const SizedBox(height: 8),
+            ...items.map(
+              (item) => Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      item.$1 ? '✓' : '✕',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w800,
+                        color: item.$1 ? AppColors.accent : AppColors.danger,
+                      ),
+                    ),
+                    const SizedBox(width: 7),
+                    Expanded(
+                      child: Text(
+                        item.$2,
+                        style: TextStyle(
+                          fontSize: 12,
+                          height: 1.35,
+                          color: item.$1
+                              ? const Color(0xFFE2E8F0)
+                              : const Color(0xFFFCA5A5),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ],

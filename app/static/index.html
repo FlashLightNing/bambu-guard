@@ -534,15 +534,26 @@
     .mode-choice-desc {
       display: flex;
       flex-direction: column;
-      gap: 3px;
-      font-size: 11.5px;
-      color: var(--muted);
+      gap: 4px;
+      font-size: 12px;
       font-weight: 400;
-      line-height: 1.4;
-      margin-top: 2px;
+      line-height: 1.38;
+      margin-top: 6px;
     }
-    .mode-pro { color: #cbd5e1; }
-    .mode-risk { color: #fbbf24; }
+    .mode-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 6px;
+    }
+    .mode-item.ok { color: #e2e8f0; }
+    .mode-item.no { color: #fca5a5; }
+    .mode-mark {
+      font-weight: 800;
+      flex: 0 0 14px;
+      text-align: center;
+    }
+    .mode-item.ok .mode-mark { color: var(--accent); }
+    .mode-item.no .mode-mark { color: var(--danger); }
     .header-save-btn {
       padding: 6px 14px;
       font-size: 12.5px;
@@ -713,21 +724,27 @@
             <button type="button" class="mode-choice" onclick="selectConnectionMode('lan')">
               <span class="mode-choice-title">
                 <span>方式一：开发者模式</span>
-                <span class="mode-choice-tag lan">官方支持</span>
+                <span class="mode-choice-tag lan">官方开放</span>
               </span>
               <span class="mode-choice-desc">
-                <span class="mode-pro">✓ 本地直连 · 零账号风险</span>
-                <span class="mode-risk">⚠ 自动暂停需开开发者模式（断开官方 App）</span>
+                <span class="mode-item ok"><span class="mode-mark">✓</span><span>局域网监控（实时画面 + AI 告警）</span></span>
+                <span class="mode-item ok"><span class="mode-mark">✓</span><span>离家监控（需桌面端开启远程隧道）</span></span>
+                <span class="mode-item ok"><span class="mode-mark">✓</span><span>炒面自动中断（需开开发者模式）</span></span>
+                <span class="mode-item no"><span class="mode-mark">✕</span><span>官方 Bambu Handy 远程控制</span></span>
+                <span class="mode-item ok"><span class="mode-mark">✓</span><span>无账号风险（本地离线）</span></span>
               </span>
             </button>
             <button type="button" class="mode-choice" onclick="selectConnectionMode('cloud')">
               <span class="mode-choice-title">
-                <span>方式二：拓竹账号</span>
+                <span>方式二：登录拓竹账号</span>
                 <span class="mode-choice-tag">免开发者模式</span>
               </span>
               <span class="mode-choice-desc">
-                <span class="mode-pro">✓ 保留官方 App · 免填 SN / 访问码</span>
-                <span class="mode-risk">⚠ 非官方公开接口（官方更新可能失效）</span>
+                <span class="mode-item ok"><span class="mode-mark">✓</span><span>局域网监控（实时画面 + AI 告警）</span></span>
+                <span class="mode-item ok"><span class="mode-mark">✓</span><span>离家监控（需桌面端开启远程隧道）</span></span>
+                <span class="mode-item ok"><span class="mode-mark">✓</span><span>炒面自动中断（免开开发者模式）</span></span>
+                <span class="mode-item ok"><span class="mode-mark">✓</span><span>官方 Bambu Handy 远程控制</span></span>
+                <span class="mode-item no"><span class="mode-mark">✕</span><span>存在账号风险（非官方接口）</span></span>
               </span>
             </button>
           </div>
