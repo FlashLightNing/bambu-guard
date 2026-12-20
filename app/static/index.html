@@ -518,7 +518,24 @@
       background: rgba(59, 130, 246, 0.14);
       color: #93c5fd;
     }
-    .mode-choice-desc { font-size: 11.5px; color: var(--muted); font-weight: 400; line-height: 1.45; }
+    .mode-choice-desc {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      font-size: 11.5px;
+      color: var(--muted);
+      font-weight: 400;
+      line-height: 1.4;
+      margin-top: 2px;
+    }
+    .mode-pro { color: #cbd5e1; }
+    .mode-risk { color: #fbbf24; }
+    .header-save-btn {
+      padding: 6px 14px;
+      font-size: 12.5px;
+      border-radius: 999px;
+      margin-left: 4px;
+    }
     .mode-footer-switch {
       display: flex;
       align-items: center;
@@ -564,6 +581,7 @@
       <div class="pill" id="pill-cam"><span class="dot"></span>摄像头: 连接中</div>
       <div class="pill" id="pill-mqtt"><span class="dot"></span>MQTT: 连接中</div>
       <div class="pill" id="pill-ai"><span class="dot"></span>AI 巡检: 待机</div>
+      <button class="primary header-save-btn" id="btn-save-top" onclick="saveConfig()">保存配置</button>
     </div>
   </header>
 
@@ -649,14 +667,14 @@
       </div>
     </section>
 
-    <!-- RIGHT COLUMN: CONFIG PANELS (ALL COLLAPSED BY DEFAULT) -->
+    <!-- RIGHT COLUMN: CONFIG PANELS -->
     <aside class="stack">
       <!-- 1. Printer Config -->
       <div class="card collapsible collapsed" id="panel-printer">
         <div class="card-header" onclick="togglePanel('panel-printer')">
           <span style="display:flex;align-items:center;gap:8px;">
-            1. 打印机接入配置
-            <button class="guide-btn" onclick="event.stopPropagation(); openGuide()">❓ 使用指南</button>
+            1. 打印机接入
+            <button class="guide-btn" onclick="event.stopPropagation(); openGuide()">❓ 指南</button>
           </span>
           <span class="header-right">
             <span class="hint" id="sum-printer">未配置</span>
@@ -666,30 +684,35 @@
         <div class="card-body form-grid">
           <!-- Step 0: Onboarding Mode Picker (hidden once chosen) -->
           <div id="printer-mode-picker" class="mode-picker" style="display:none;">
-            <span class="hint">请先选择一种打印机接入方式（后续可随时切换）：</span>
             <button type="button" class="mode-choice" onclick="selectConnectionMode('lan')">
               <span class="mode-choice-title">
-                <span>方式一：开发者模式（局域网直连）</span>
-                <span class="mode-choice-tag lan">官方开放</span>
+                <span>方式一：开发者模式</span>
+                <span class="mode-choice-tag lan">官方支持</span>
               </span>
-              <span class="mode-choice-desc">零账号风险、完全本地离线运行。需填写 IP、SN 与 8 位局域网访问码（新版固件自动暂停需在打印机开启开发者模式）。</span>
+              <span class="mode-choice-desc">
+                <span class="mode-pro">✓ 本地直连 · 零账号风险</span>
+                <span class="mode-risk">⚠ 自动暂停需开开发者模式（断开官方 App）</span>
+              </span>
             </button>
             <button type="button" class="mode-choice" onclick="selectConnectionMode('cloud')">
               <span class="mode-choice-title">
-                <span>方式二：登录拓竹账号（免开发者模式）</span>
-                <span class="mode-choice-tag">保留官方 App</span>
+                <span>方式二：拓竹账号</span>
+                <span class="mode-choice-tag">免开发者模式</span>
               </span>
-              <span class="mode-choice-desc">无需开启开发者模式即可自动暂停打印，官方 Bambu Handy 照常可用。支持手机/邮箱验证码登录，自动拉取设备与访问码。</span>
+              <span class="mode-choice-desc">
+                <span class="mode-pro">✓ 保留官方 App · 免填 SN / 访问码</span>
+                <span class="mode-risk">⚠ 非官方公开接口（官方更新可能失效）</span>
+              </span>
             </button>
           </div>
 
           <!-- Mode 1: LAN Developer Mode Form -->
           <div id="printer-mode-lan" class="form-grid" style="display:none;">
             <div class="row-2">
-              <label class="field">打印机机型
+              <label class="field">机型
                 <select id="cfg-printer-model"></select>
               </label>
-              <label class="field">自定义名称
+              <label class="field">名称
                 <input type="text" id="cfg-printer-name" placeholder="Bambu Lab A1" />
               </label>
             </div>
@@ -697,79 +720,80 @@
               <label class="field">局域网 IP
                 <input type="text" id="cfg-printer-ip" placeholder="192.168.31.56" />
               </label>
-              <label class="field">访问码 (Access Code)
-                <input type="password" id="cfg-printer-code" placeholder="8位局域网访问码" />
+              <label class="field">访问码
+                <input type="password" id="cfg-printer-code" placeholder="8 位访问码" />
               </label>
             </div>
             <label class="field">序列号 (SN)
               <input type="text" id="cfg-printer-sn" placeholder="03900D..." />
             </label>
             <div class="mode-footer-switch">
-              <span>当前：开发者模式（局域网）</span>
-              <button type="button" class="subtle-link" onclick="openModePicker()">切换接入方式</button>
+              <span>开发者模式</span>
+              <button type="button" class="subtle-link" onclick="openModePicker()">切换方式</button>
             </div>
           </div>
 
           <!-- Mode 2: Bambu Cloud Account Form -->
           <div id="printer-mode-cloud" class="form-grid" style="display:none;">
-            <!-- Cloud Login Form (shown when not logged in) -->
+            <!-- Cloud Login Form -->
             <div id="cloud-login-box" class="form-grid">
-              <label class="field">账号区域
+              <label class="field">区域
                 <select id="cfg-cloud-region">
-                  <option value="cn">中国大陆区 (api.bambulab.cn)</option>
-                  <option value="global">国际区 (api.bambulab.com)</option>
+                  <option value="cn">中国大陆区</option>
+                  <option value="global">国际区</option>
                 </select>
               </label>
-              <label class="field">手机号或邮箱（微信登录请填绑定的手机号）
+              <label class="field">手机号 / 邮箱
                 <div class="model-input-row">
-                  <input type="text" id="cfg-cloud-account" placeholder="138xxxxxxxx 或 name@example.com" />
+                  <input type="text" id="cfg-cloud-account" placeholder="微信登录请填绑定手机号" />
                   <button type="button" class="model-fetch-btn" id="btn-cloud-send" onclick="sendCloudCode()">获取验证码</button>
                 </div>
               </label>
-              <label class="field">短信 / 邮箱验证码
+              <label class="field">验证码
                 <div class="model-input-row">
-                  <input type="text" id="cfg-cloud-code" placeholder="6位验证码" />
-                  <button type="button" class="primary" id="btn-cloud-verify" onclick="verifyCloudLogin()" style="white-space:nowrap;padding:0 12px;font-size:12px;">验证并登录</button>
+                  <input type="text" id="cfg-cloud-code" placeholder="6 位验证码" />
+                  <button type="button" class="primary" id="btn-cloud-verify" onclick="verifyCloudLogin()" style="white-space:nowrap;padding:0 12px;font-size:12px;">登录</button>
                 </div>
               </label>
-              <span class="hint">Token 仅保存在你本机用于直连拓竹云 MQTT 控制，不经过任何第三方服务器。</span>
+              <span class="hint">Token 仅存本机 · 不经第三方服务器</span>
             </div>
 
-            <!-- Cloud Logged-in Device Selector (shown when logged in) -->
+            <!-- Cloud Logged-in Device Selector -->
             <div id="cloud-bound-box" class="form-grid" style="display:none;">
               <div class="cloud-account-bar">
-                <span id="cloud-account-label" style="color:#bbf7d0;font-weight:500;">已登录拓竹账号</span>
+                <span id="cloud-account-label" style="color:#bbf7d0;font-weight:500;">已登录</span>
                 <div class="btn-group" style="gap:6px;">
-                  <button type="button" onclick="refreshCloudDevices()" style="padding:3px 8px;font-size:11px;">刷新设备</button>
+                  <button type="button" onclick="refreshCloudDevices()" style="padding:3px 8px;font-size:11px;">刷新</button>
                   <button type="button" class="danger" onclick="logoutCloud()" style="padding:3px 8px;font-size:11px;">退出</button>
                 </div>
               </div>
-              <label class="field">选择账号下的打印机（自动带出 SN 与访问码）
+              <label class="field">绑定打印机
                 <select id="cfg-cloud-device-select" onchange="onCloudDeviceSelect()"></select>
               </label>
               <div class="row-2">
-                <label class="field">局域网 IP（用于 6000 端口看实时画面）
-                  <input type="text" id="cfg-cloud-printer-ip" placeholder="192.168.31.56" />
+                <label class="field">局域网 IP
+                  <input type="text" id="cfg-cloud-printer-ip" placeholder="用于实时画面" />
                 </label>
-                <label class="field">自定义名称
+                <label class="field">名称
                   <input type="text" id="cfg-cloud-printer-name" placeholder="Bambu Lab A1" />
                 </label>
               </div>
-              <span class="hint" id="cloud-device-meta">状态与自动暂停走拓竹云（免开发者模式）；视频画面走局域网 6000 端口直连。</span>
+              <span class="hint" id="cloud-device-meta">控制走拓竹云 · 画面走局域网</span>
             </div>
 
             <div class="mode-footer-switch">
-              <span>当前：拓竹账号模式（免开发者模式）</span>
-              <button type="button" class="subtle-link" onclick="openModePicker()">切换接入方式</button>
+              <span>拓竹账号</span>
+              <button type="button" class="subtle-link" onclick="openModePicker()">切换方式</button>
             </div>
           </div>
         </div>
       </div>
 
+      <div id="secondary-panels" class="stack">
       <!-- 2. AI Config -->
       <div class="card collapsible collapsed" id="panel-ai">
         <div class="card-header" onclick="togglePanel('panel-ai')">
-          <span>2. 视觉大模型配置</span>
+          <span>2. 视觉大模型</span>
           <span class="header-right">
             <span class="hint" id="sum-ai">--</span>
             <span class="chevron">▾</span>
@@ -777,63 +801,63 @@
         </div>
         <div class="card-body form-grid">
           <div class="switch-row">
-            <div>启用自动定时巡检<small>后台按间隔自动截图并调用大模型</small></div>
+            <div>定时巡检<small>自动抓图检测炒面</small></div>
             <input type="checkbox" id="cfg-ai-enabled" />
           </div>
 
-          <label class="field">模型厂商
+          <label class="field">厂商
             <select id="cfg-ai-provider" onchange="onProviderChange()"></select>
           </label>
 
-          <label class="field">模型名称（可直接下拉选择，或点右侧在线拉取）
+          <label class="field">模型名称
             <div class="model-input-row">
               <input type="text" id="cfg-ai-model" list="cfg-ai-model-list" placeholder="gemini-2.5-flash" />
               <datalist id="cfg-ai-model-list"></datalist>
-              <button type="button" class="model-fetch-btn" id="btn-fetch-models" onclick="fetchModelsFromApi()" title="调用厂商官方 API 获取可用模型列表">🔄 拉取列表</button>
+              <button type="button" class="model-fetch-btn" id="btn-fetch-models" onclick="fetchModelsFromApi()" title="在线拉取模型列表">🔄 拉取</button>
             </div>
           </label>
 
           <div class="row-2">
-            <label class="field">快速选择模型
+            <label class="field">快速选择
               <select id="cfg-ai-model-select" onchange="onModelSelectChange()"></select>
             </label>
-            <label class="field">巡检间隔（秒）
+            <label class="field">间隔（秒）
               <input type="number" id="cfg-ai-interval" min="15" max="3600" value="120" />
             </label>
           </div>
 
-          <label class="field">API Key（本地 Ollama 可留空）
-            <input type="password" id="cfg-ai-key" placeholder="sk-... / AIza..." />
+          <label class="field">API Key
+            <input type="password" id="cfg-ai-key" placeholder="sk-... / AIza...（Ollama 可空）" />
           </label>
 
-          <label class="field">API Base URL（留空使用厂商默认地址）
-            <input type="text" id="cfg-ai-baseurl" placeholder="https://..." />
+          <label class="field">Base URL
+            <input type="text" id="cfg-ai-baseurl" placeholder="留空使用默认地址" />
           </label>
 
           <div class="row-2">
-            <label class="field">连续异常触发次数
+            <label class="field">连续异常次数
               <input type="number" id="cfg-ai-consec" min="1" max="5" value="2" />
             </label>
-            <label class="field">最低置信度 (0.1~1.0)
+            <label class="field">置信度阈值
               <input type="number" id="cfg-ai-conf" min="0.1" max="1.0" step="0.05" value="0.75" />
             </label>
           </div>
 
           <div class="switch-row">
-            <div>仅在打印中调用 AI<small>空闲时自动休眠，0 费用</small></div>
+            <div>仅打印中检测<small>空闲 0 消耗</small></div>
             <input type="checkbox" id="cfg-ai-onlyprint" />
           </div>
 
           <div class="switch-row">
-            <div>确认炒面后自动暂停打印<small>通过局域网 MQTT 下发暂停指令</small></div>
+            <div>炒面自动暂停<small>确认后下发暂停指令</small></div>
             <input type="checkbox" id="cfg-ai-autopause" />
           </div>
 
           <details>
-            <summary style="font-size:12px;color:var(--muted);cursor:pointer;">自定义检测提示词 (Prompt)</summary>
+            <summary style="font-size:12px;color:var(--muted);cursor:pointer;">自定义 Prompt</summary>
             <div style="margin-top:8px;display:flex;flex-direction:column;gap:6px;">
               <textarea id="cfg-ai-prompt"></textarea>
-              <button style="align-self:flex-end;font-size:12px;padding:4px 10px;" onclick="resetPrompt()">恢复默认提示词</button>
+              <button style="align-self:flex-end;font-size:12px;padding:4px 10px;" onclick="resetPrompt()">恢复默认</button>
             </div>
           </details>
         </div>
@@ -842,7 +866,7 @@
       <!-- 3. Notification Config -->
       <div class="card collapsible collapsed" id="panel-notify">
         <div class="card-header" onclick="togglePanel('panel-notify')">
-          <span>3. 异常报警推送</span>
+          <span>3. 报警推送</span>
           <span class="header-right">
             <span class="hint" id="sum-notify">未开启</span>
             <span class="chevron">▾</span>
@@ -850,26 +874,26 @@
         </div>
         <div class="card-body form-grid">
           <div class="switch-row">
-            <div>开启手机 / 群机器人通知<small>炒面确认时立刻推送提醒</small></div>
+            <div>开启推送<small>炒面确认时通知</small></div>
             <input type="checkbox" id="cfg-notify-enabled" />
           </div>
-          <label class="field">通知渠道
+          <label class="field">渠道
             <select id="cfg-notify-channel">
-              <option value="bark">Bark (iOS 强提醒)</option>
-              <option value="feishu">飞书群机器人 Webhook</option>
-              <option value="dingtalk">钉钉群机器人 Webhook</option>
-              <option value="wecom">企业微信机器人 Webhook</option>
-              <option value="webhook">通用自定义 Webhook</option>
+              <option value="bark">Bark</option>
+              <option value="feishu">飞书机器人</option>
+              <option value="dingtalk">钉钉机器人</option>
+              <option value="wecom">企业微信机器人</option>
+              <option value="webhook">自定义 Webhook</option>
             </select>
           </label>
-          <label class="field">推送地址 (URL)
-            <input type="text" id="cfg-notify-url" placeholder="https://api.day.app/你的Key 或 Webhook URL" />
+          <label class="field">推送地址
+            <input type="text" id="cfg-notify-url" placeholder="https://api.day.app/... 或 Webhook" />
           </label>
           <div class="switch-row">
-            <div>预警 (warning) 也推送<small>关闭则仅在确认炒面时推送</small></div>
+            <div>预警也推送<small>warning 状态触发</small></div>
             <input type="checkbox" id="cfg-notify-warn" />
           </div>
-          <button style="align-self:flex-start;font-size:12px;padding:6px 12px;" onclick="testNotify()">🔔 发送测试通知</button>
+          <button style="align-self:flex-start;font-size:12px;padding:6px 12px;" onclick="testNotify()">🔔 测试推送</button>
         </div>
       </div>
 
@@ -877,8 +901,8 @@
       <div class="card collapsible collapsed" id="panel-remote">
         <div class="card-header" onclick="togglePanel('panel-remote')">
           <span style="display:flex;align-items:center;gap:8px;">
-            4. 离家远程访问（出站隧道）
-            <button class="guide-btn" onclick="event.stopPropagation(); openRemoteGuide()">❓ 使用指南</button>
+            4. 远程访问
+            <button class="guide-btn" onclick="event.stopPropagation(); openRemoteGuide()">❓ 指南</button>
           </span>
           <span class="header-right">
             <span class="hint" id="sum-remote">未开启</span>
@@ -888,36 +912,35 @@
         <div class="card-body form-grid">
           <label class="field">隧道模式
             <select id="cfg-remote-mode" onchange="onRemoteModeChange()">
-              <option value="cloudflare">Cloudflare 免费一键隧道（免注册 / 零服务器）</option>
-              <option value="custom">自定义远程地址（FRP / Tailscale Funnel / 反代）</option>
+              <option value="cloudflare">Cloudflare 免费隧道（免账号）</option>
+              <option value="custom">自定义域名（FRP / Tailscale / 反代）</option>
             </select>
           </label>
 
           <div id="remote-cf-box" style="display:flex;flex-direction:column;gap:8px;">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-              <span class="hint" id="remote-tunnel-status">隧道状态：未启动</span>
+              <span class="hint" id="remote-tunnel-status">未启动</span>
               <div class="btn-group">
                 <button type="button" class="primary" id="btn-tunnel-start" onclick="startRemoteTunnel()" style="padding:5px 12px;font-size:12px;">🚀 启动隧道</button>
-                <button type="button" class="danger" id="btn-tunnel-stop" onclick="stopRemoteTunnel()" style="padding:5px 12px;font-size:12px;display:none;">⏹ 停止隧道</button>
+                <button type="button" class="danger" id="btn-tunnel-stop" onclick="stopRemoteTunnel()" style="padding:5px 12px;font-size:12px;display:none;">⏹ 停止</button>
               </div>
             </div>
-            <span class="hint">首次启动如未安装 cloudflared（约 20MB）将自动下载；手机端不占 VPN 槽位。</span>
           </div>
 
           <div id="remote-custom-box" style="display:none;">
-            <label class="field">自定义远程 HTTPS 地址
-              <input type="text" id="cfg-remote-custom-url" placeholder="https://bambu.example.com 或 https://xxx.ts.net" />
+            <label class="field">HTTPS 地址
+              <input type="text" id="cfg-remote-custom-url" placeholder="https://bambu.example.com" />
             </label>
           </div>
 
-          <label class="field">当前外网访问地址
+          <label class="field">外网地址
             <div class="model-input-row">
-              <input type="text" id="remote-active-url" readonly placeholder="启动隧道或填写自定义地址后自动生成" />
+              <input type="text" id="remote-active-url" readonly placeholder="启动隧道后生成" />
               <button type="button" class="model-fetch-btn" onclick="copyTextField('remote-active-url', '外网地址')">复制</button>
             </div>
           </label>
 
-          <label class="field">安全访问密钥 (X-BambuGuard-Token)
+          <label class="field">访问密钥
             <div class="model-input-row">
               <input type="text" id="cfg-remote-token" readonly />
               <button type="button" class="model-fetch-btn" onclick="copyTextField('cfg-remote-token', '访问密钥')">复制</button>
@@ -927,35 +950,30 @@
 
           <div id="remote-pair-box" style="display:none;background:#10141a;border:1px solid var(--border);border-radius:10px;padding:12px;text-align:center;">
             <img id="remote-qr-img" src="" alt="配对二维码" style="width:168px;height:168px;border-radius:8px;background:#fff;padding:4px;display:inline-block;" />
-            <div class="hint" style="margin-top:8px;">用手机 BambuGuard App 扫码或点下方按钮复制配对口令一键粘贴</div>
             <div style="margin-top:8px;display:flex;justify-content:center;gap:8px;">
-              <button type="button" class="primary" onclick="copyPairUri()" style="padding:6px 12px;font-size:12px;">📋 复制手机配对口令</button>
+              <button type="button" class="primary" onclick="copyPairUri()" style="padding:6px 12px;font-size:12px;">📋 复制配对口令</button>
             </div>
           </div>
         </div>
       </div>
 
-      <!-- 5. More Config (Recording Storage Path) -->
+      <!-- 5. Recording Directory -->
       <div class="card collapsible collapsed" id="panel-more">
         <div class="card-header" onclick="togglePanel('panel-more')">
-          <span>5. 更多配置</span>
+          <span>5. 录屏目录</span>
           <span class="header-right">
-            <span class="hint" id="sum-more">录屏存储</span>
+            <span class="hint" id="sum-more">~/Downloads</span>
             <span class="chevron">▾</span>
           </span>
         </div>
         <div class="card-body form-grid">
-          <label class="field">录屏文件保存目录（留空默认 ~/Downloads）
-            <input type="text" id="cfg-storage-recdir" placeholder="~/Downloads（例如 ~/Desktop/BambuVideos）" />
-          </label>
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-            <span class="hint">支持填写绝对路径或 ~/ 开头的路径，目录不存在会自动创建</span>
-            <button style="white-space:nowrap;font-size:12px;padding:6px 12px;" onclick="openRecordingDir()">📂 打开目录</button>
+          <div class="model-input-row">
+            <input type="text" id="cfg-storage-recdir" placeholder="默认 ~/Downloads" />
+            <button style="white-space:nowrap;font-size:12px;padding:0 10px;" onclick="openRecordingDir()">📂 打开</button>
           </div>
         </div>
       </div>
-
-      <button class="primary" style="padding:12px;font-size:14px;" onclick="saveConfig()">💾 保存全部配置</button>
+      </div>
     </aside>
   </main>
 
@@ -1238,6 +1256,27 @@
       document.getElementById("sum-more").textContent = recDir.length > 22 ? "..." + recDir.slice(-20) : recDir;
     }
 
+    function isStep1Ready() {
+      if (currentConnectionMode === "cloud") {
+        return !!(cloudLoggedIn && document.getElementById("cfg-printer-sn").value.trim());
+      }
+      if (currentConnectionMode === "lan") {
+        return !!(
+          document.getElementById("cfg-printer-ip").value.trim() &&
+          document.getElementById("cfg-printer-code").value.trim()
+        );
+      }
+      return false;
+    }
+
+    function updateStepVisibility() {
+      const ready = isStep1Ready();
+      const sec = document.getElementById("secondary-panels");
+      if (sec) sec.style.display = ready ? "flex" : "none";
+      const saveBtn = document.getElementById("btn-save-top");
+      if (saveBtn) saveBtn.style.display = currentConnectionMode ? "inline-flex" : "none";
+    }
+
     function renderPrinterModeUI() {
       document.getElementById("printer-mode-picker").style.display = currentConnectionMode === "" ? "flex" : "none";
       document.getElementById("printer-mode-lan").style.display = currentConnectionMode === "lan" ? "flex" : "none";
@@ -1246,9 +1285,10 @@
         document.getElementById("cloud-login-box").style.display = cloudLoggedIn ? "none" : "flex";
         document.getElementById("cloud-bound-box").style.display = cloudLoggedIn ? "flex" : "none";
         if (cloudLoggedIn) {
-          document.getElementById("cloud-account-label").textContent = `已登录：${cloudAccount || "拓竹账号"}`;
+          document.getElementById("cloud-account-label").textContent = cloudAccount || "已登录";
         }
       }
+      updateStepVisibility();
     }
 
     function selectConnectionMode(mode) {
@@ -1828,6 +1868,7 @@
       });
       if (res.ok) {
         updateSummaries(payload);
+        updateStepVisibility();
         showToast("✅ 配置已保存");
         setTimeout(reloadStream, 600);
         pollStatus();

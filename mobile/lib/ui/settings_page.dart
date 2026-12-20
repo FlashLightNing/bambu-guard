@@ -813,28 +813,60 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
+  bool get _isStep1Ready {
+    if (_connectionMode == 'cloud') {
+      return _isCloudLoggedIn && _printerSnCtrl.text.trim().isNotEmpty;
+    }
+    if (_connectionMode == 'lan') {
+      return _printerIpCtrl.text.trim().isNotEmpty &&
+          _printerCodeCtrl.text.trim().isNotEmpty;
+    }
+    return false;
+  }
+
   @override
   Widget build(BuildContext context) {
     final preset =
         kProviderPresets[_aiProvider] ?? kProviderPresets['custom']!;
+    final showSecondary =
+        _isStep1Ready || _remoteUrlCtrl.text.trim().isNotEmpty;
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('配置中心'),
+        title: const Text('配置'),
         actions: [
-          TextButton.icon(
+          IconButton(
+            tooltip: '接入指南',
+            icon: const Icon(Icons.help_outline, size: 20),
             onPressed: _openSetupGuide,
-            icon: const Icon(Icons.help_outline, size: 18),
-            label: const Text('接入指南'),
           ),
+          if (_connectionMode.isNotEmpty || showSecondary)
+            Padding(
+              padding: const EdgeInsets.only(right: 12),
+              child: FilledButton(
+                style: FilledButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  minimumSize: const Size(0, 34),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                onPressed: _saving ? null : _saveAll,
+                child: Text(
+                  _saving ? '保存中' : '保存',
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(14, 12, 14, 96),
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 32),
         children: [
           // 1. Printer Connection Config (Mode picker -> dedicated mode form + subtle switch link)
           _SectionCard(
-            title: '1. 打印机接入配置',
+            title: '1. 打印机接入',
             trailing: _connectionMode.isEmpty
                 ? null
                 : FilledButton.tonalIcon(
@@ -846,7 +878,7 @@ class _SettingsPageState extends State<SettingsPage> {
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
                         : const Icon(Icons.radar, size: 16),
-                    label: Text(_scanning ? '扫描中...' : '自动扫描'),
+                    label: Text(_scanning ? '扫描中' : '自动扫描'),
                   ),
             child: _connectionMode.isEmpty
                 ? _buildPrinterModePicker()
@@ -854,18 +886,19 @@ class _SettingsPageState extends State<SettingsPage> {
                     ? _buildCloudPrinterForm()
                     : _buildLanPrinterForm()),
           ),
+          if (showSecondary) ...[
           const SizedBox(height: 14),
 
           // 2. Vision LLM config
           _SectionCard(
-            title: '2. 视觉大模型配置',
+            title: '2. 视觉大模型',
             child: Column(
               children: [
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('启用自动定时巡检'),
+                  title: const Text('定时巡检'),
                   subtitle: const Text(
-                    '按设定间隔自动抓图并调用大模型识别炒面',
+                    '自动抓图识别炒面',
                     style: TextStyle(fontSize: 12, color: AppColors.muted),
                   ),
                   value: _aiEnabled,
@@ -874,7 +907,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 const SizedBox(height: 8),
                 DropdownButtonFormField<String>(
                   initialValue: _aiProvider,
-                  decoration: const InputDecoration(labelText: '模型厂商'),
+                  decoration: const InputDecoration(labelText: '厂商'),
                   items: kProviderPresets.values
                       .map(
                         (p) => DropdownMenuItem(
@@ -895,10 +928,10 @@ class _SettingsPageState extends State<SettingsPage> {
                       child: TextField(
                         controller: _aiModelCtrl,
                         decoration: InputDecoration(
-                          labelText: '模型名称（可点右侧下拉或手填）',
+                          labelText: '模型名称',
                           hintText: preset.defaultModel,
                           suffixIcon: IconButton(
-                            tooltip: '从下拉列表选择模型',
+                            tooltip: '选择模型',
                             icon: const Icon(Icons.arrow_drop_down_circle_outlined),
                             onPressed: _openModelPicker,
                           ),
@@ -928,7 +961,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   controller: _aiIntervalCtrl,
                   keyboardType: TextInputType.number,
                   decoration: const InputDecoration(
-                    labelText: '巡检间隔（秒，15 ~ 3600）',
+                    labelText: '巡检间隔（秒）',
                     hintText: '120',
                   ),
                 ),
@@ -937,10 +970,10 @@ class _SettingsPageState extends State<SettingsPage> {
                   controller: _aiKeyCtrl,
                   obscureText: _hideApiKey,
                   decoration: InputDecoration(
-                    labelText: _aiProvider == 'ollama'
-                        ? 'API Key（Ollama 可留空）'
-                        : 'API Key（加密保存在本机）',
-                    hintText: 'sk-... / AIza...',
+                    labelText: 'API Key',
+                    hintText: _aiProvider == 'ollama'
+                        ? 'Ollama 可留空'
+                        : 'sk-... / AIza...',
                     suffixIcon: IconButton(
                       icon: Icon(
                         _hideApiKey
@@ -956,10 +989,10 @@ class _SettingsPageState extends State<SettingsPage> {
                 TextField(
                   controller: _aiBaseUrlCtrl,
                   decoration: InputDecoration(
-                    labelText: 'API Base URL（留空使用厂商默认）',
+                    labelText: 'Base URL',
                     hintText: preset.baseUrl.isEmpty
                         ? 'https://your-endpoint/v1'
-                        : preset.baseUrl,
+                        : '留空使用默认地址',
                   ),
                 ),
                 const SizedBox(height: 14),
@@ -967,17 +1000,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('连续异常触发次数', style: TextStyle(fontSize: 14)),
-                        Text(
-                          '避免单帧误报，默认连续 2 次触发报警',
-                          style:
-                              TextStyle(fontSize: 11, color: AppColors.muted),
-                        ),
-                      ],
-                    ),
+                    const Text('连续异常次数', style: TextStyle(fontSize: 14)),
                     SegmentedButton<int>(
                       segments: const [
                         ButtonSegment(value: 1, label: Text('1')),
@@ -1002,7 +1025,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text('最低置信度阈值', style: TextStyle(fontSize: 14)),
+                    const Text('置信度阈值', style: TextStyle(fontSize: 14)),
                     Text(
                       '${(_aiMinConfidence * 100).round()}%',
                       style: const TextStyle(
@@ -1023,9 +1046,9 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('仅在打印中调用 AI'),
+                  title: const Text('仅打印中检测'),
                   subtitle: const Text(
-                    '空闲状态自动休眠，0 Token 费用',
+                    '空闲 0 消耗',
                     style: TextStyle(fontSize: 12, color: AppColors.muted),
                   ),
                   value: _aiOnlyWhenPrinting,
@@ -1033,9 +1056,9 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('确认炒面后自动暂停打印'),
+                  title: const Text('炒面自动暂停'),
                   subtitle: const Text(
-                    '通过局域网 MQTT 下发暂停（新版固件需开局域网+开发者模式）',
+                    '确认后下发暂停指令',
                     style: TextStyle(fontSize: 12, color: AppColors.muted),
                   ),
                   value: _aiAutoPause,
@@ -1044,7 +1067,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 ExpansionTile(
                   tilePadding: EdgeInsets.zero,
                   title: const Text(
-                    '自定义检测提示词 (System Prompt)',
+                    '自定义 Prompt',
                     style: TextStyle(fontSize: 13, color: AppColors.muted),
                   ),
                   children: [
@@ -1074,14 +1097,14 @@ class _SettingsPageState extends State<SettingsPage> {
 
           // 3. Notifications & Alarms
           _SectionCard(
-            title: '3. 报警与外部推送',
+            title: '3. 报警推送',
             child: Column(
               children: [
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('手机本机强提醒报警（推荐）'),
+                  title: const Text('本机强提醒'),
                   subtitle: const Text(
-                    '无需配置第三方服务，直接触发手机高优通知与震动警报',
+                    '高优通知与震动',
                     style: TextStyle(fontSize: 12, color: AppColors.muted),
                   ),
                   value: _localAlertEnabled,
@@ -1090,9 +1113,9 @@ class _SettingsPageState extends State<SettingsPage> {
                 const Divider(),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('同时开启外部群机器人 / Bark 推送'),
+                  title: const Text('外部推送'),
                   subtitle: const Text(
-                    '支持 Bark / 飞书 / 钉钉 / 企业微信 / 自定义 Webhook',
+                    'Bark / 飞书 / 钉钉 / 企微 / Webhook',
                     style: TextStyle(fontSize: 12, color: AppColors.muted),
                   ),
                   value: _notifyEnabled,
@@ -1101,7 +1124,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 const SizedBox(height: 8),
                 DropdownButtonFormField<String>(
                   initialValue: _notifyChannel,
-                  decoration: const InputDecoration(labelText: '外部推送渠道'),
+                  decoration: const InputDecoration(labelText: '渠道'),
                   items: kNotifyChannels.entries
                       .map(
                         (e) => DropdownMenuItem(
@@ -1118,16 +1141,16 @@ class _SettingsPageState extends State<SettingsPage> {
                 TextField(
                   controller: _notifyUrlCtrl,
                   decoration: const InputDecoration(
-                    labelText: '推送地址 (URL)',
-                    hintText: 'https://api.day.app/你的Key 或 Webhook URL',
+                    labelText: '推送地址',
+                    hintText: 'https://api.day.app/... 或 Webhook',
                   ),
                 ),
                 const SizedBox(height: 6),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('预警 (warning) 也推送'),
+                  title: const Text('预警也推送'),
                   subtitle: const Text(
-                    '关闭则仅在确认炒面 (spaghetti) 时推送',
+                    'warning 状态触发',
                     style: TextStyle(fontSize: 12, color: AppColors.muted),
                   ),
                   value: _notifyOnWarning,
@@ -1150,7 +1173,7 @@ class _SettingsPageState extends State<SettingsPage> {
                             }
                           },
                     icon: const Icon(Icons.notifications_active_outlined, size: 17),
-                    label: Text(_testingNotify ? '发送中...' : '发送测试通知'),
+                    label: Text(_testingNotify ? '发送中' : '测试通知'),
                   ),
                 ),
               ],
@@ -1160,15 +1183,10 @@ class _SettingsPageState extends State<SettingsPage> {
 
           // 4. Remote Access (Away from home via Desktop Tunnel)
           _SectionCard(
-            title: '4. 离家远程访问（连回家里桌面端）',
+            title: '4. 远程访问',
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  '连接模式',
-                  style: TextStyle(fontSize: 13, color: AppColors.muted),
-                ),
-                const SizedBox(height: 8),
                 SizedBox(
                   width: double.infinity,
                   child: SegmentedButton<String>(
@@ -1183,11 +1201,6 @@ class _SettingsPageState extends State<SettingsPage> {
                     showSelectedIcon: false,
                   ),
                 ),
-                const SizedBox(height: 6),
-                const Text(
-                  '智能自动：在家同 Wi-Fi 直连打印机；出门连不上局域网时自动切到桌面端 HTTPS 隧道（不占手机 VPN）。',
-                  style: TextStyle(fontSize: 11.5, color: AppColors.muted),
-                ),
                 const SizedBox(height: 12),
                 Row(
                   children: [
@@ -1195,7 +1208,7 @@ class _SettingsPageState extends State<SettingsPage> {
                       child: FilledButton.tonalIcon(
                         onPressed: _scanRemotePairQr,
                         icon: const Icon(Icons.qr_code_scanner, size: 17),
-                        label: const Text('扫桌面二维码'),
+                        label: const Text('扫码配对'),
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -1203,7 +1216,7 @@ class _SettingsPageState extends State<SettingsPage> {
                       child: OutlinedButton.icon(
                         onPressed: _pasteRemotePairPayload,
                         icon: const Icon(Icons.content_paste, size: 16),
-                        label: const Text('粘贴配对口令'),
+                        label: const Text('粘贴口令'),
                       ),
                     ),
                   ],
@@ -1212,8 +1225,8 @@ class _SettingsPageState extends State<SettingsPage> {
                 TextField(
                   controller: _remoteUrlCtrl,
                   decoration: const InputDecoration(
-                    labelText: '桌面端远程 HTTPS 地址',
-                    hintText: 'https://xxx.trycloudflare.com 或自定义域名',
+                    labelText: '远程地址',
+                    hintText: 'https://xxx.trycloudflare.com',
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -1221,8 +1234,8 @@ class _SettingsPageState extends State<SettingsPage> {
                   controller: _remoteTokenCtrl,
                   obscureText: _hideRemoteToken,
                   decoration: InputDecoration(
-                    labelText: '安全访问密钥 (X-BambuGuard-Token)',
-                    hintText: '扫码或粘贴自动填入',
+                    labelText: '访问密钥',
+                    hintText: '扫码自动填入',
                     suffixIcon: IconButton(
                       icon: Icon(
                         _hideRemoteToken
@@ -1246,7 +1259,7 @@ class _SettingsPageState extends State<SettingsPage> {
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
                         : const Icon(Icons.cloud_done_outlined, size: 17),
-                    label: Text(_testingRemote ? '测试中...' : '测试远程连接'),
+                    label: Text(_testingRemote ? '测试中' : '测试连接'),
                   ),
                 ),
               ],
@@ -1256,15 +1269,15 @@ class _SettingsPageState extends State<SettingsPage> {
 
           // 5. Mobile guard & Config migration
           _SectionCard(
-            title: '5. 手机守护与配置同步',
+            title: '5. 守护与同步',
             child: Column(
               children: [
                 if (Platform.isAndroid)
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
-                    title: const Text('Android 后台前台服务守护'),
+                    title: const Text('后台前台守护'),
                     subtitle: const Text(
-                      '在状态栏常驻打印进度，锁屏或切后台时防止系统断网与中断巡检',
+                      '锁屏不断线',
                       style: TextStyle(fontSize: 12, color: AppColors.muted),
                     ),
                     value: _androidGuard,
@@ -1272,9 +1285,9 @@ class _SettingsPageState extends State<SettingsPage> {
                   ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('监控页保持屏幕常亮'),
+                  title: const Text('保持屏幕常亮'),
                   subtitle: const Text(
-                    'iOS 锁屏后系统会挂起网络连接，建议开启常亮或使用首页「极暗守望模式」',
+                    '防 iOS 锁屏断连',
                     style: TextStyle(fontSize: 12, color: AppColors.muted),
                   ),
                   value: _keepScreenAwake,
@@ -1295,7 +1308,7 @@ class _SettingsPageState extends State<SettingsPage> {
                       child: OutlinedButton.icon(
                         onPressed: _exportJsonConfig,
                         icon: const Icon(Icons.copy_outlined, size: 16),
-                        label: const Text('导出配置 JSON'),
+                    label: const Text('导出 JSON'),
                       ),
                     ),
                   ],
@@ -1303,38 +1316,19 @@ class _SettingsPageState extends State<SettingsPage> {
               ],
             ),
           ),
-        ],
-      ),
-      bottomSheet: Container(
-        color: AppColors.surface,
-        padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
-        child: SafeArea(
-          top: false,
-          child: SizedBox(
-            width: double.infinity,
-            height: 46,
-            child: FilledButton.icon(
-              onPressed: _saving ? null : _saveAll,
-              icon: _saving
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: Colors.black,
-                      ),
-                    )
-                  : const Icon(Icons.save_outlined),
-              label: Text(
-                _saving ? '保存中...' : '保存全部配置',
-                style: const TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
+          ],
+          if (!showSecondary)
+            Padding(
+              padding: const EdgeInsets.only(top: 14),
+              child: Center(
+                child: TextButton.icon(
+                  onPressed: _scanRemotePairQr,
+                  icon: const Icon(Icons.qr_code_scanner, size: 16),
+                  label: const Text('或直接扫码连接家里桌面端'),
                 ),
               ),
             ),
-          ),
-        ),
+        ],
       ),
     );
   }
@@ -1343,24 +1337,21 @@ class _SettingsPageState extends State<SettingsPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
-          '请先选择一种打印机接入方式（选完后只展示对应配置，后续可随时切换）：',
-          style: TextStyle(fontSize: 12, color: AppColors.muted),
-        ),
-        const SizedBox(height: 10),
         _modeChoiceCard(
-          title: '方式一：开发者模式（局域网直连）',
-          badge: '官方开放',
+          title: '方式一：开发者模式',
+          badge: '官方支持',
           badgeColor: AppColors.blue,
-          desc: '零账号风险、完全本地离线运行。填写局域网 IP、SN 与 8 位访问码（新版固件自动暂停需开启开发者模式）。',
+          pro: '✓ 本地直连 · 零账号风险',
+          risk: '⚠ 自动暂停需开开发者模式（断开官方 App）',
           onTap: () => setState(() => _connectionMode = 'lan'),
         ),
         const SizedBox(height: 10),
         _modeChoiceCard(
-          title: '方式二：登录拓竹账号（免开发者模式）',
-          badge: '保留官方 App',
+          title: '方式二：拓竹账号',
+          badge: '免开发者模式',
           badgeColor: AppColors.accent,
-          desc: '无需开开发者模式即可自动暂停打印，官方 Bambu Handy 照常使用。支持手机/邮箱验证码登录并自动拉取设备与访问码。',
+          pro: '✓ 保留官方 App · 免填 SN / 访问码',
+          risk: '⚠ 非官方公开接口（官方更新可能失效）',
           onTap: () => setState(() => _connectionMode = 'cloud'),
         ),
       ],
@@ -1371,7 +1362,8 @@ class _SettingsPageState extends State<SettingsPage> {
     required String title,
     required String badge,
     required Color badgeColor,
-    required String desc,
+    required String pro,
+    required String risk,
     required VoidCallback onTap,
   }) {
     return InkWell(
@@ -1419,12 +1411,21 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
               ],
             ),
-            const SizedBox(height: 5),
+            const SizedBox(height: 6),
             Text(
-              desc,
+              pro,
               style: const TextStyle(
                 fontSize: 12,
-                color: AppColors.muted,
+                color: Color(0xFFCBD5E1),
+                height: 1.4,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              risk,
+              style: const TextStyle(
+                fontSize: 11.5,
+                color: AppColors.warn,
                 height: 1.4,
               ),
             ),
@@ -1448,13 +1449,13 @@ class _SettingsPageState extends State<SettingsPage> {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Text(
-              '当前：$currentLabel',
+              currentLabel,
               style: const TextStyle(fontSize: 11.5, color: Color(0xFF64748B)),
             ),
             GestureDetector(
               onTap: () => setState(() => _connectionMode = ''),
               child: const Text(
-                '切换接入方式',
+                '切换方式',
                 style: TextStyle(
                   fontSize: 11.5,
                   color: Color(0xFF64748B),
@@ -1567,7 +1568,7 @@ class _SettingsPageState extends State<SettingsPage> {
             const SizedBox(height: 8),
           ],
         ),
-        _buildSubtleModeSwitchFooter('开发者模式（局域网）'),
+        _buildSubtleModeSwitchFooter('开发者模式'),
       ],
     );
   }
@@ -1582,10 +1583,10 @@ class _SettingsPageState extends State<SettingsPage> {
         if (!_isCloudLoggedIn) ...[
           DropdownButtonFormField<String>(
             initialValue: _cloudRegion,
-            decoration: const InputDecoration(labelText: '拓竹账号区域'),
+            decoration: const InputDecoration(labelText: '区域'),
             items: const [
-              DropdownMenuItem(value: 'cn', child: Text('中国大陆区 (bambulab.cn)')),
-              DropdownMenuItem(value: 'global', child: Text('国际区 (bambulab.com)')),
+              DropdownMenuItem(value: 'cn', child: Text('中国大陆区')),
+              DropdownMenuItem(value: 'global', child: Text('国际区')),
             ],
             onChanged: (v) {
               if (v != null) setState(() => _cloudRegion = v);
@@ -1599,8 +1600,8 @@ class _SettingsPageState extends State<SettingsPage> {
                 child: TextField(
                   controller: _cloudAccountCtrl,
                   decoration: const InputDecoration(
-                    labelText: '手机号或邮箱（微信用户填绑定手机号）',
-                    hintText: '138xxxxxxxx / email',
+                    labelText: '手机号 / 邮箱',
+                    hintText: '微信登录请填绑定手机号',
                   ),
                 ),
               ),
@@ -1631,8 +1632,8 @@ class _SettingsPageState extends State<SettingsPage> {
                   controller: _cloudCodeCtrl,
                   keyboardType: TextInputType.number,
                   decoration: const InputDecoration(
-                    labelText: '短信 / 邮箱验证码',
-                    hintText: '输入 6 位验证码',
+                    labelText: '验证码',
+                    hintText: '6 位验证码',
                   ),
                 ),
               ),
@@ -1641,14 +1642,14 @@ class _SettingsPageState extends State<SettingsPage> {
                 height: 48,
                 child: FilledButton(
                   onPressed: _verifyingCloud ? null : _verifyCloudLogin,
-                  child: Text(_verifyingCloud ? '登录中' : '验证登录'),
+                  child: Text(_verifyingCloud ? '登录中' : '登录'),
                 ),
               ),
             ],
           ),
           const SizedBox(height: 8),
           const Text(
-            'Token 仅加密保存在你本机 Keychain/Keystore，直连拓竹云 MQTT 实现免开发者模式自动暂停。',
+            'Token 仅加密存本机 · 不经第三方服务器',
             style: TextStyle(fontSize: 11.5, color: AppColors.muted),
           ),
         ] else ...[
@@ -1668,7 +1669,9 @@ class _SettingsPageState extends State<SettingsPage> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    '已登录：${_cloudAccountCtrl.text.trim().isNotEmpty ? _cloudAccountCtrl.text.trim() : '拓竹账号'}',
+                    _cloudAccountCtrl.text.trim().isNotEmpty
+                        ? _cloudAccountCtrl.text.trim()
+                        : '已登录',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
@@ -1684,7 +1687,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   style: TextButton.styleFrom(
                     visualDensity: VisualDensity.compact,
                   ),
-                  child: Text(_refreshingCloudDevices ? '刷新中' : '刷新设备'),
+                  child: Text(_refreshingCloudDevices ? '刷新中' : '刷新'),
                 ),
                 TextButton(
                   onPressed: _logoutCloud,
@@ -1704,7 +1707,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   ? currentSn
                   : _cloudDevices.first.serialNumber,
               decoration: const InputDecoration(
-                labelText: '选择绑定打印机（自动带出 SN 与访问码）',
+                labelText: '绑定打印机',
               ),
               items: _cloudDevices
                   .map(
@@ -1727,25 +1730,25 @@ class _SettingsPageState extends State<SettingsPage> {
             controller: _printerIpCtrl,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             decoration: const InputDecoration(
-              labelText: '局域网 IP（用于 6000 端口实时画面，可点右上角自动扫描）',
-              hintText: '192.168.31.56',
+              labelText: '局域网 IP',
+              hintText: '用于实时画面，可点自动扫描',
             ),
           ),
           const SizedBox(height: 12),
           TextField(
             controller: _printerNameCtrl,
             decoration: const InputDecoration(
-              labelText: '自定义名称',
+              labelText: '名称',
               hintText: 'Bambu Lab A1',
             ),
           ),
           const SizedBox(height: 6),
           Text(
-            '已绑定 SN: ${currentSn.isEmpty ? "未选择" : currentSn} · 状态与暂停走拓竹云（免开发者模式），画面走局域网 6000 端口。',
+            'SN: ${currentSn.isEmpty ? "未选择" : currentSn} · 控制走拓竹云 · 画面走局域网',
             style: const TextStyle(fontSize: 11.5, color: AppColors.muted),
           ),
         ],
-        _buildSubtleModeSwitchFooter('拓竹账号模式（免开发者模式）'),
+        _buildSubtleModeSwitchFooter('拓竹账号'),
       ],
     );
   }
