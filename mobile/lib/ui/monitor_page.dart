@@ -74,6 +74,168 @@ class _MonitorPageState extends State<MonitorPage> {
     }
   }
 
+  Future<void> _openStorageModal() async {
+    final ctrl = widget.controller;
+    var stats = await ctrl.getStorageStats();
+    if (!mounted) return;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          final isRemote = stats['is_remote'] == true;
+          final recDir = (stats['recording_dir'] ?? '--').toString();
+          final histDir = (stats['history_dir'] ?? '--').toString();
+          final recCount = stats['record_count'] ?? 0;
+          final imgCount = stats['image_count'] ?? 0;
+          final sizeMb = stats['size_mb'] ?? 0.0;
+
+          return SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(18, 16, 18, 20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        isRemote ? '存储与清理（桌面端）' : '存储与清理',
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.close, size: 20),
+                        onPressed: () => Navigator.pop(ctx),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  _storageInfoTile('抓拍 / 录屏位置', recDir),
+                  const SizedBox(height: 10),
+                  _storageInfoTile('AI 巡检截图目录', histDir),
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: AppColors.surface2,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: AppColors.border),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'AI 巡检记录与截图',
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                '$recCount 条记录 · $imgCount 张截图 · $sizeMb MB',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: AppColors.muted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: AppColors.danger,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                          ),
+                          onPressed: () async {
+                            final confirmed = await showDialog<bool>(
+                              context: ctx,
+                              builder: (dCtx) => AlertDialog(
+                                backgroundColor: AppColors.surface,
+                                title: const Text('确认清理 AI 巡检截图？'),
+                                content: Text(
+                                  '将删除全部 $recCount 条记录与 $imgCount 张截图（共 $sizeMb MB），清理后不可恢复。',
+                                ),
+                                actions: [
+                                  TextButton(
+                                    onPressed: () => Navigator.pop(dCtx, false),
+                                    child: const Text('取消'),
+                                  ),
+                                  FilledButton(
+                                    style: FilledButton.styleFrom(
+                                      backgroundColor: AppColors.danger,
+                                    ),
+                                    onPressed: () => Navigator.pop(dCtx, true),
+                                    child: const Text('确认清理'),
+                                  ),
+                                ],
+                              ),
+                            );
+                            if (confirmed == true) {
+                              final (_, msg) =
+                                  await ctrl.clearHistoryWithStats();
+                              final nextStats = await ctrl.getStorageStats();
+                              if (ctx.mounted) {
+                                setSheetState(() => stats = nextStats);
+                              }
+                              _toast(msg);
+                            }
+                          },
+                          icon: const Icon(Icons.delete_outline, size: 16),
+                          label: const Text('清理'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _storageInfoTile(String label, String path) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: AppColors.surface2,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: const TextStyle(fontSize: 11.5, color: AppColors.muted),
+          ),
+          const SizedBox(height: 3),
+          Text(
+            path,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 12.5, color: AppColors.text),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _showModeSwitcher() async {
     final ctrl = widget.controller;
     final current = ctrl.config.remote.mode;
@@ -585,6 +747,12 @@ class _MonitorPageState extends State<MonitorPage> {
                                       await ctrl.reconnectCamera();
                                       _toast('已重新建立摄像头连接');
                                     },
+                                  ),
+                                  const SizedBox(width: 6),
+                                  _iconToolBtn(
+                                    tooltip: '存储与清理设置',
+                                    icon: Icons.settings_outlined,
+                                    onTap: _openStorageModal,
                                   ),
                                 ],
                               ),

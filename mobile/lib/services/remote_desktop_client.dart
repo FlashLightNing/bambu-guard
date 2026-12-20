@@ -434,4 +434,44 @@ class RemoteDesktopClient {
       await _pollStatus();
     } catch (_) {}
   }
+
+  Future<Map<String, dynamic>?> fetchStorageStats() async {
+    if (_cfg == null || _http == null) return null;
+    try {
+      final resp = await _http!
+          .get(
+            Uri.parse('${_cfg!.normalizedUrl}/api/storage/stats'),
+            headers: authHeaders,
+          )
+          .timeout(const Duration(seconds: 10));
+      if (resp.statusCode == 200) {
+        final data = jsonDecode(resp.body);
+        if (data is Map<String, dynamic>) return data;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  Future<(bool, int, double, String)> clearHistory() async {
+    if (_cfg == null || _http == null) return (false, 0, 0.0, '远程通道未启动');
+    try {
+      final resp = await _http!
+          .post(
+            Uri.parse('${_cfg!.normalizedUrl}/api/history/clear'),
+            headers: authHeaders,
+          )
+          .timeout(const Duration(seconds: 12));
+      if (resp.statusCode != 200) {
+        return (false, 0, 0.0, '清理失败 (HTTP ${resp.statusCode})');
+      }
+      final data = jsonDecode(resp.body) as Map<String, dynamic>;
+      final removed = (data['removed_files'] as num?)?.toInt() ?? 0;
+      final freed = (data['freed_mb'] as num?)?.toDouble() ?? 0.0;
+      await _pollHistory();
+      await _pollStatus();
+      return (true, removed, freed, '已清理桌面端 $removed 张截图（释放 $freed MB）');
+    } catch (e) {
+      return (false, 0, 0.0, '远程清理失败: $e');
+    }
+  }
 }

@@ -204,16 +204,54 @@ class LocalStore {
     }
   }
 
-  Future<void> clearHistory() async {
+  Future<Map<String, dynamic>> getHistoryStats(int recordCount) async {
+    try {
+      final dir = await _historyDir();
+      var count = 0;
+      var totalBytes = 0;
+      if (await dir.exists()) {
+        await for (final entity in dir.list()) {
+          if (entity is File && entity.path.endsWith('.jpg')) {
+            count++;
+            totalBytes += await entity.length();
+          }
+        }
+      }
+      return {
+        'history_dir': dir.path,
+        'record_count': recordCount,
+        'image_count': count,
+        'size_mb': double.parse((totalBytes / 1024 / 1024).toStringAsFixed(2)),
+      };
+    } catch (_) {
+      return {
+        'history_dir': 'App 沙盒目录',
+        'record_count': recordCount,
+        'image_count': 0,
+        'size_mb': 0.0,
+      };
+    }
+  }
+
+  Future<(int, double)> clearHistory() async {
+    var removed = 0;
+    var freedBytes = 0;
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_kHistoryKey);
     try {
       final dir = await _historyDir();
       if (await dir.exists()) {
+        await for (final entity in dir.list()) {
+          if (entity is File && entity.path.endsWith('.jpg')) {
+            freedBytes += await entity.length();
+            removed++;
+          }
+        }
         await dir.delete(recursive: true);
       }
     } catch (e) {
       debugPrint('Failed to clear history dir: $e');
     }
+    return (removed, double.parse((freedBytes / 1024 / 1024).toStringAsFixed(2)));
   }
 }

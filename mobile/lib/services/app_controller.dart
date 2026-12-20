@@ -363,11 +363,42 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> clearHistory() async {
-    if (_usingRemote) return;
+  Future<Map<String, dynamic>> getStorageStats() async {
+    if (_usingRemote) {
+      final remoteStats = await _remote.fetchStorageStats();
+      if (remoteStats != null) {
+        return {
+          'is_remote': true,
+          'recording_dir': remoteStats['recording_dir_resolved'] ?? '~/Downloads',
+          'history_dir': remoteStats['history_dir_resolved'] ?? '桌面端默认目录',
+          'record_count': remoteStats['record_count'] ?? _remoteHistory.length,
+          'image_count': remoteStats['image_count'] ?? 0,
+          'size_mb': remoteStats['size_mb'] ?? 0.0,
+        };
+      }
+    }
+    final local = await _store.getHistoryStats(_lanHistory.length);
+    return {
+      'is_remote': false,
+      'recording_dir': '通过系统分享保存到相册 / 文件',
+      ...local,
+    };
+  }
+
+  Future<(bool, String)> clearHistoryWithStats() async {
+    if (_usingRemote) {
+      final (ok, _, _, msg) = await _remote.clearHistory();
+      notifyListeners();
+      return (ok, msg);
+    }
+    final (removed, freedMb) = await _store.clearHistory();
     _lanHistory = [];
-    await _store.clearHistory();
     notifyListeners();
+    return (true, '已清理 $removed 张截图（释放 $freedMb MB）');
+  }
+
+  Future<void> clearHistory() async {
+    await clearHistoryWithStats();
   }
 
   Future<List<DiscoveredPrinter>> scanPrinters() {
