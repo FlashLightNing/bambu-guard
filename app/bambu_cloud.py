@@ -146,7 +146,7 @@ async def fetch_cloud_devices(region: str, token: str) -> tuple[bool, str, list[
             devices = await _fetch_devices(client, api_base, tk)
             return True, uid, devices, f"已同步 {len(devices)} 台绑定打印机"
     except httpx.HTTPStatusError as exc:
-        if exc.response.status_code == 401:
+        if exc.response.status_code in (401, 403):
             return False, "", [], "拓竹账号登录已过期，请重新验证登录"
         return False, "", [], f"获取设备列表失败 (HTTP {exc.response.status_code})"
     except Exception as exc:

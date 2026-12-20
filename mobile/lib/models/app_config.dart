@@ -524,6 +524,8 @@ class NotifyConfig {
     this.channel = 'bark',
     this.url = '',
     this.notifyOnWarning = false,
+    this.notifyOnFinish = true,
+    this.notifyOnPrinterError = true,
   });
 
   /// Mobile-native local notification + vibration alarm (enabled by default).
@@ -534,6 +536,8 @@ class NotifyConfig {
   final String channel;
   final String url;
   final bool notifyOnWarning;
+  final bool notifyOnFinish;
+  final bool notifyOnPrinterError;
 
   NotifyConfig copyWith({
     bool? localAlertEnabled,
@@ -541,6 +545,8 @@ class NotifyConfig {
     String? channel,
     String? url,
     bool? notifyOnWarning,
+    bool? notifyOnFinish,
+    bool? notifyOnPrinterError,
   }) {
     return NotifyConfig(
       localAlertEnabled: localAlertEnabled ?? this.localAlertEnabled,
@@ -548,6 +554,8 @@ class NotifyConfig {
       channel: channel ?? this.channel,
       url: url ?? this.url,
       notifyOnWarning: notifyOnWarning ?? this.notifyOnWarning,
+      notifyOnFinish: notifyOnFinish ?? this.notifyOnFinish,
+      notifyOnPrinterError: notifyOnPrinterError ?? this.notifyOnPrinterError,
     );
   }
 
@@ -557,6 +565,8 @@ class NotifyConfig {
         'channel': channel,
         'url': url,
         'notify_on_warning': notifyOnWarning,
+        'notify_on_finish': notifyOnFinish,
+        'notify_on_printer_error': notifyOnPrinterError,
       };
 
   factory NotifyConfig.fromJson(Map<String, dynamic> json) {
@@ -567,6 +577,8 @@ class NotifyConfig {
       channel: kNotifyChannels.containsKey(ch) ? ch : 'webhook',
       url: (json['url'] as String?) ?? '',
       notifyOnWarning: (json['notify_on_warning'] as bool?) ?? false,
+      notifyOnFinish: (json['notify_on_finish'] as bool?) ?? true,
+      notifyOnPrinterError: (json['notify_on_printer_error'] as bool?) ?? true,
     );
   }
 }

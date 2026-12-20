@@ -5,6 +5,7 @@ import 'package:bambu_guard/models/app_config.dart';
 import 'package:bambu_guard/services/ai_detector.dart';
 import 'package:bambu_guard/services/bambu_camera_client.dart';
 import 'package:bambu_guard/services/bambu_discovery.dart';
+import 'package:bambu_guard/services/bambu_error_codes.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -157,5 +158,34 @@ void main() {
     expect(parsedJson, isNotNull);
     expect(parsedJson!.$1, 'https://bambu.example.com');
     expect(parsedJson.$2, 'tok_999');
+  });
+
+  test('parsePrinterErrors decodes runout/clog and filters Info HMS', () {
+    final errors = parsePrinterErrors(
+      0x07008011,
+      [
+        // Serious AMS clog/overload (severity 2 in high 16 bits of code)
+        {'attr': 0x07008010, 'code': 0x00020001},
+        // Pure Info (severity 4) should be ignored
+        {'attr': 0x03000100, 'code': 0x00040001},
+      ],
+    );
+    expect(errors.length, 2);
+    expect(errors[0].code, '0700-8011');
+    expect(errors[0].title, contains('断料'));
+    expect(errors[1].code, '0700-8010-0002-0001');
+    expect(errors[1].title, contains('阻力过大'));
+  });
+
+  test('md5Hex matches RFC 1321 test vectors', () {
+    expect(md5Hex(Uint8List(0)), 'd41d8cd98f00b204e9800998ecf8427e');
+    expect(
+      md5Hex(Uint8List.fromList(utf8.encode('abc'))),
+      '900150983cd24fb0d6963f7d28e17f72',
+    );
+    expect(
+      md5Hex(Uint8List.fromList(utf8.encode('message digest'))),
+      'f96b697d7cb7938d525a2f31aaf161d0',
+    );
   });
 }

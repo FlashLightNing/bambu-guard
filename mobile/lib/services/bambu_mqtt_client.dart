@@ -7,6 +7,7 @@ import 'package:mqtt_client/mqtt_server_client.dart';
 import '../models/app_config.dart';
 import '../models/printer_status.dart';
 import 'bambu_cloud_service.dart';
+import 'bambu_error_codes.dart';
 
 /// Unified Bambu Lab MQTT client supporting both:
 /// - LAN Developer Mode (direct TLS to printer IP:8883, user `bblp` + access_code)
@@ -20,6 +21,8 @@ class BambuMqttClient {
   bool _running = false;
   int _generation = 0;
   int _seqId = 1;
+  int _lastPrintError = 0;
+  List<dynamic> _lastHmsList = const [];
 
   PrinterStatus _status = const PrinterStatus();
   final StreamController<PrinterStatus> _statusController =
@@ -28,9 +31,47 @@ class BambuMqttClient {
   Stream<PrinterStatus> get statusStream => _statusController.stream;
   PrinterStatus get status => _status;
 
+  void markCloudAuthExpired([
+    String message = '拓竹账号登录已过期，请重新验证码登录',
+  ]) {
+    _running = false;
+    _generation++;
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
+    _cleanupClient();
+    _emit(
+      _status.copyWith(
+        connected: false,
+        cloudAuthExpired: true,
+        lastError: message,
+      ),
+    );
+  }
+
+  bool _isAuthReturnCode(MqttConnectReturnCode? code) {
+    return code == MqttConnectReturnCode.notAuthorized ||
+        code == MqttConnectReturnCode.badUsernameOrPassword;
+  }
+
+  bool _isAuthErrorText(String text) {
+    final lower = text.toLowerCase();
+    return lower.contains('notauthorized') ||
+        lower.contains('not authorized') ||
+        lower.contains('badusername') ||
+        lower.contains('bad user name') ||
+        lower.contains('unauthorized');
+  }
+
   void start(PrinterConfig cfg) {
     stop();
     _cfg = cfg;
+    _lastPrintError = 0;
+    _lastHmsList = const [];
+    _status = _status.copyWith(
+      cloudAuthExpired: false,
+      printError: 0,
+      activeErrors: const [],
+    );
     if (!cfg.isMqttConfigured) {
       _emit(
         PrinterStatus(
@@ -129,6 +170,10 @@ class BambuMqttClient {
 
       if (client.connectionStatus?.state != MqttConnectionState.connected) {
         final code = client.connectionStatus?.returnCode;
+        if (useCloud && _isAuthReturnCode(code)) {
+          markCloudAuthExpired();
+          return;
+        }
         _emit(_status.copyWith(
           connected: false,
           lastError: 'MQTT 连接被拒绝 ($code)',
@@ -152,10 +197,19 @@ class BambuMqttClient {
         }
       });
 
-      _emit(_status.copyWith(connected: true, lastError: ''));
+      _emit(_status.copyWith(
+        connected: true,
+        cloudAuthExpired: false,
+        lastError: '',
+      ));
       requestPushall();
     } catch (e) {
       if (!_running || gen != _generation) return;
+      final code = client.connectionStatus?.returnCode;
+      if (useCloud && (_isAuthReturnCode(code) || _isAuthErrorText('$e'))) {
+        markCloudAuthExpired();
+        return;
+      }
       _emit(_status.copyWith(
         connected: false,
         lastError: 'MQTT 连接失败: $e',
@@ -189,9 +243,20 @@ class BambuMqttClient {
         }
       }
 
+      var errorsChanged = false;
+      if (p.containsKey('print_error') && p['print_error'] != null) {
+        _lastPrintError = (p['print_error'] as num?)?.toInt() ?? 0;
+        errorsChanged = true;
+      }
+      if (p.containsKey('hms') && p['hms'] is List) {
+        _lastHmsList = p['hms'] as List<dynamic>;
+        errorsChanged = true;
+      }
+
       _emit(
         _status.copyWith(
           connected: true,
+          cloudAuthExpired: false,
           lastError: '',
           lastUpdateMs: DateTime.now().millisecondsSinceEpoch,
           gcodeState: p['gcode_state']?.toString(),
@@ -205,6 +270,10 @@ class BambuMqttClient {
           bedTargetTemper: (p['bed_target_temper'] as num?)?.toDouble(),
           subtaskName: p['subtask_name']?.toString(),
           chamberLight: chamberLight,
+          printError: errorsChanged ? _lastPrintError : null,
+          activeErrors: errorsChanged
+              ? parsePrinterErrors(_lastPrintError, _lastHmsList)
+              : null,
         ),
       );
     } catch (_) {

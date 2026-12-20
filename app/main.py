@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import hmac
 import logging
 import os
 import secrets
 import subprocess
 import sys
+import time
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
@@ -46,8 +49,40 @@ else:
 config_store = ConfigStore()
 camera_client = BambuCameraClient()
 mqtt_client = BambuMQTTClient()
-monitor = PrintMonitor(config_store, camera_client, mqtt_client)
 tunnel_manager = CloudflareTunnelManager()
+
+
+def _sign_public_image(filename: str, exp: int, secret_key: str) -> str:
+    msg = f"{filename}:{exp}".encode("utf-8")
+    return hmac.new(secret_key.encode("utf-8"), msg, hashlib.sha256).hexdigest()[:24]
+
+
+def _build_public_image_url(filename: str) -> str:
+    """Return a time-limited HMAC-signed public image URL when remote tunnel is active."""
+    cfg = config_store.get()
+    if not cfg.remote.enabled or not filename:
+        return ""
+    token = cfg.remote.access_token.strip()
+    if not token:
+        return ""
+    base = (
+        cfg.remote.custom_url.strip().rstrip("/")
+        if cfg.remote.mode == "custom"
+        else str(tunnel_manager.status().get("public_url") or "").strip().rstrip("/")
+    )
+    if not base.startswith(("http://", "https://")):
+        return ""
+    exp = int(time.time()) + 86400  # valid for 24 hours for push notification clients
+    sig = _sign_public_image(filename, exp, token)
+    return f"{base}/api/public/image/{quote(filename)}?exp={exp}&sig={sig}"
+
+
+monitor = PrintMonitor(
+    config_store,
+    camera_client,
+    mqtt_client,
+    public_image_url_builder=_build_public_image_url,
+)
 
 
 def _detect_server_port(request: Request | None = None) -> int:
@@ -98,6 +133,8 @@ def _is_remote_request(request: Request) -> bool:
 @app.middleware("http")
 async def remote_auth_middleware(request: Request, call_next):
     path = request.url.path
+    if path.startswith("/api/public/image/"):
+        return await call_next(request)
     if path.startswith("/api/") and _is_remote_request(request):
         expected = config_store.get().remote.access_token.strip()
         provided = (
@@ -273,6 +310,25 @@ async def get_history_image(filename: str):
     return FileResponse(path, media_type="image/jpeg")
 
 
+@app.get("/api/public/image/{filename}")
+async def get_public_signed_image(filename: str, exp: int = 0, sig: str = ""):
+    """Short-lived HMAC-signed snapshot endpoint for Bark / DingTalk / Feishu image previews."""
+    if "/" in filename or "\\" in filename or ".." in filename or not filename.endswith(".jpg"):
+        raise HTTPException(status_code=400, detail="非法文件名")
+    token = config_store.get().remote.access_token.strip()
+    if not token or exp < int(time.time()):
+        raise HTTPException(status_code=403, detail="图片链接已过期")
+    expected_sig = _sign_public_image(filename, exp, token)
+    if not sig or not secrets.compare_digest(sig, expected_sig):
+        raise HTTPException(status_code=403, detail="图片签名无效")
+    path = monitor.get_history_dir() / filename
+    if not path.exists():
+        path = HISTORY_DIR / filename
+    if not path.exists():
+        raise HTTPException(status_code=404, detail="图片不存在")
+    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=3600"})
+
+
 def _open_local_dir(out_dir: Path) -> str:
     out_dir.mkdir(parents=True, exist_ok=True)
     path_str = str(out_dir)
@@ -384,6 +440,8 @@ async def cloud_list_devices():
         cfg.printer.cloud_region,
         cfg.printer.cloud_token,
     )
+    if not ok and "过期" in msg:
+        mqtt_client.mark_cloud_auth_expired(msg)
     if ok and uid and uid != cfg.printer.cloud_uid:
         cfg.printer.cloud_uid = uid
         config_store.save(cfg)
@@ -493,10 +551,13 @@ async def get_remote_qr_svg():
 @app.post("/api/notify/test")
 async def test_notify():
     cfg = config_store.get()
+    jpeg, img_url = monitor.capture_event_snapshot("test")
     ok, msg = await send_notification(
         cfg.notify,
         title=f"✅ {cfg.printer.name} 测试通知",
-        body="BambuGuard 通知通道连接正常！检测到炒面时将第一时间推送到此处。",
+        body="BambuGuard 通知通道连接正常！检测到炒面、打印完成或断料故障时将第一时间推送。",
         force=True,
+        image_bytes=jpeg,
+        image_url=img_url,
     )
     return {"ok": ok, "message": msg}

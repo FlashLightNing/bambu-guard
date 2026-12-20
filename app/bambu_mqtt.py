@@ -10,9 +10,29 @@ from typing import Any, Optional
 import paho.mqtt.client as mqtt
 
 from .bambu_cloud import get_cloud_endpoints
+from .bambu_errors import parse_printer_errors
 from .config import PrinterConfig
 
 logger = logging.getLogger("bambuguard.mqtt")
+
+
+def _is_auth_failure_reason(reason_code: Any) -> bool:
+    """Detect MQTT v3.1.1 / v5 authentication rejection codes."""
+    val = getattr(reason_code, "value", reason_code)
+    if val in (4, 5, 134, 135):
+        return True
+    text = str(reason_code).lower()
+    return any(
+        kw in text
+        for kw in (
+            "not authorized",
+            "notauthorized",
+            "bad user name",
+            "badusername",
+            "unauthorized",
+            "authentication",
+        )
+    )
 
 
 class BambuMQTTClient:
@@ -26,6 +46,7 @@ class BambuMQTTClient:
         self._client: Optional[mqtt.Client] = None
         self._cfg: Optional[PrinterConfig] = None
         self._connected: bool = False
+        self._cloud_auth_expired: bool = False
         self._last_error: str = ""
         self._last_update_ts: float = 0.0
         self._seq_id: int = 1
@@ -41,11 +62,30 @@ class BambuMQTTClient:
             "bed_target_temper": 0.0,
             "subtask_name": "",
             "chamber_light": "unknown",
+            "print_error": 0,
+            "hms": [],
+            "active_errors": [],
         }
+
+    def mark_cloud_auth_expired(self, message: str = "拓竹账号登录已过期，请重新验证码登录") -> None:
+        with self._lock:
+            self._connected = False
+            self._cloud_auth_expired = True
+            self._last_error = message
+        if self._client is not None:
+            try:
+                self._client.disconnect()
+            except Exception:
+                pass
 
     def start(self, cfg: PrinterConfig) -> None:
         self.stop()
         self._cfg = cfg
+        with self._lock:
+            self._cloud_auth_expired = False
+            self._state["print_error"] = 0
+            self._state["hms"] = []
+            self._state["active_errors"] = []
         use_cloud = cfg.connection_mode == "cloud"
 
         if use_cloud:
@@ -115,18 +155,36 @@ class BambuMQTTClient:
             logger.info("Connected to Bambu MQTT %s, subscribed %s", self._cfg.ip, topic)
             with self._lock:
                 self._connected = True
+                self._cloud_auth_expired = False
                 self._last_error = ""
             self.request_pushall()
         else:
+            is_cloud_auth = self._cfg.connection_mode == "cloud" and _is_auth_failure_reason(reason_code)
             with self._lock:
                 self._connected = False
-                self._last_error = f"MQTT 连接被拒绝 (code={reason_code})"
+                if is_cloud_auth:
+                    self._cloud_auth_expired = True
+                    self._last_error = "拓竹账号登录已过期，请重新验证码登录"
+                else:
+                    self._last_error = f"MQTT 连接被拒绝 (code={reason_code})"
+            if is_cloud_auth:
+                logger.warning("Bambu Cloud MQTT rejected auth (%s); pausing reconnect until re-login", reason_code)
+                try:
+                    client.disconnect()
+                except Exception:
+                    pass
 
     def _on_disconnect(self, client: mqtt.Client, userdata: Any, flags: Any, reason_code: Any, properties: Any = None) -> None:
         with self._lock:
             self._connected = False
+            if self._cloud_auth_expired:
+                return
             if reason_code != 0:
-                self._last_error = f"MQTT 断开 (code={reason_code})"
+                if self._cfg and self._cfg.connection_mode == "cloud" and _is_auth_failure_reason(reason_code):
+                    self._cloud_auth_expired = True
+                    self._last_error = "拓竹账号登录已过期，请重新验证码登录"
+                else:
+                    self._last_error = f"MQTT 断开 (code={reason_code})"
 
     def _on_message(self, client: mqtt.Client, userdata: Any, msg: mqtt.MQTTMessage) -> None:
         try:
@@ -157,6 +215,21 @@ class BambuMQTTClient:
                 for item in lights:
                     if isinstance(item, dict) and item.get("node") == "chamber_light":
                         self._state["chamber_light"] = item.get("mode", "unknown")
+            error_updated = False
+            if "print_error" in p and p["print_error"] is not None:
+                try:
+                    self._state["print_error"] = int(p["print_error"])
+                except Exception:
+                    self._state["print_error"] = 0
+                error_updated = True
+            if "hms" in p and isinstance(p["hms"], list):
+                self._state["hms"] = p["hms"]
+                error_updated = True
+            if error_updated:
+                self._state["active_errors"] = parse_printer_errors(
+                    self._state.get("print_error", 0),
+                    self._state.get("hms", []),
+                )
 
     def _publish(self, payload: dict[str, Any]) -> tuple[bool, str]:
         with self._lock:
@@ -219,6 +292,7 @@ class BambuMQTTClient:
         with self._lock:
             return {
                 "connected": self._connected,
+                "cloud_auth_expired": self._cloud_auth_expired,
                 "last_error": self._last_error,
                 "last_update_ts": self._last_update_ts,
                 **self._state,

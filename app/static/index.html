@@ -90,6 +90,19 @@
       font-weight: 600;
     }
     .alert-banner.show { display: flex; }
+    .warn-banner {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 24px;
+      background: rgba(245, 158, 11, 0.14);
+      border-bottom: 1px solid rgba(245, 158, 11, 0.45);
+      color: #fde68a;
+      font-weight: 600;
+      font-size: 13px;
+    }
+    .warn-banner.show { display: flex; }
 
     .layout {
       display: grid;
@@ -593,6 +606,16 @@
     </div>
   </div>
 
+  <div class="warn-banner" id="cloud-expired-banner">
+    <span id="cloud-expired-text">🔑 拓竹账号登录已过期，当前无法自动暂停或读取状态</span>
+    <button class="primary" style="padding:5px 12px;font-size:12px;" onclick="openCloudRelogin()">重新验证登录</button>
+  </div>
+
+  <div class="warn-banner" id="hw-error-banner">
+    <span id="hw-error-text">⚠️ 打印机硬件异常</span>
+    <span class="hint" id="hw-error-code" style="color:#fcd34d;"></span>
+  </div>
+
   <main class="layout">
     <!-- LEFT COLUMN: LIVE CAMERA + TELEMETRY + HISTORY -->
     <section class="stack">
@@ -895,6 +918,17 @@
           <div class="switch-row">
             <div>预警也推送<small>warning 状态触发</small></div>
             <input type="checkbox" id="cfg-notify-warn" />
+          </div>
+          <div class="switch-row">
+            <div>打印完成 / 中止推送<small>打完取件或异常中止时通知</small></div>
+            <input type="checkbox" id="cfg-notify-finish" checked />
+          </div>
+          <div class="switch-row">
+            <div>断料 / 堵头 / 硬件异常推送<small>打印机上报 HMS 或错误码时通知</small></div>
+            <input type="checkbox" id="cfg-notify-error" checked />
+          </div>
+          <div class="hint" style="line-height:1.45;">
+            📸 带图规则：企微/Webhook 自动附原图；Bark/钉钉/飞书开启「4. 远程访问」后自动附现场图。
           </div>
           <button style="align-self:flex-start;font-size:12px;padding:6px 12px;" onclick="testNotify()">🔔 测试推送</button>
         </div>
@@ -1678,6 +1712,8 @@
       document.getElementById("cfg-notify-channel").value = cfg.notify.channel || "bark";
       document.getElementById("cfg-notify-url").value = cfg.notify.url || "";
       document.getElementById("cfg-notify-warn").checked = !!cfg.notify.notify_on_warning;
+      document.getElementById("cfg-notify-finish").checked = cfg.notify.notify_on_finish !== false;
+      document.getElementById("cfg-notify-error").checked = cfg.notify.notify_on_printer_error !== false;
 
       document.getElementById("cfg-storage-recdir").value = (cfg.storage && cfg.storage.recording_dir) || "";
       document.getElementById("cfg-storage-histdir").value = (cfg.storage && cfg.storage.history_dir) || "";
@@ -1941,6 +1977,8 @@
           channel: document.getElementById("cfg-notify-channel").value,
           url: document.getElementById("cfg-notify-url").value.trim(),
           notify_on_warning: document.getElementById("cfg-notify-warn").checked,
+          notify_on_finish: document.getElementById("cfg-notify-finish").checked,
+          notify_on_printer_error: document.getElementById("cfg-notify-error").checked,
         },
         storage: {
           recording_dir: document.getElementById("cfg-storage-recdir").value.trim(),
@@ -2120,7 +2158,44 @@
           banner.classList.remove("show");
           lastAlertState = false;
         }
+
+        const expiredBanner = document.getElementById("cloud-expired-banner");
+        if (p.cloud_auth_expired) {
+          document.getElementById("cloud-expired-text").textContent =
+            `🔑 ${p.last_error || "拓竹账号登录已过期，当前无法自动暂停或读取状态"}`;
+          expiredBanner.classList.add("show");
+        } else {
+          expiredBanner.classList.remove("show");
+        }
+
+        const hwBanner = document.getElementById("hw-error-banner");
+        const activeErrors = Array.isArray(p.active_errors) ? p.active_errors : [];
+        if (activeErrors.length > 0) {
+          const summary = activeErrors.slice(0, 2).map(e => e.title || "硬件异常").join(" · ");
+          const codes = activeErrors.slice(0, 2).map(e => e.code || "").filter(Boolean).join(", ");
+          document.getElementById("hw-error-text").textContent = `⚠️ 打印机异常：${summary}`;
+          document.getElementById("hw-error-code").textContent = codes ? `错误码 ${codes}` : "";
+          hwBanner.classList.add("show");
+        } else {
+          hwBanner.classList.remove("show");
+        }
       } catch (e) {}
+    }
+
+    function openCloudRelogin() {
+      const panel = document.getElementById("panel-printer");
+      if (panel) {
+        panel.classList.remove("collapsed");
+        panel.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+      selectConnectionMode("cloud");
+      const loginBox = document.getElementById("cloud-login-box");
+      if (loginBox) loginBox.style.display = "flex";
+      const accInput = document.getElementById("cfg-cloud-account");
+      if (accInput) {
+        accInput.focus();
+      }
+      showToast("请重新获取验证码完成拓竹账号登录", "info");
     }
 
     async function loadHistory() {

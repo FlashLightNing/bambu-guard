@@ -72,6 +72,8 @@ class _SettingsPageState extends State<SettingsPage> {
   late String _notifyChannel;
   late TextEditingController _notifyUrlCtrl;
   late bool _notifyOnWarning;
+  late bool _notifyOnFinish;
+  late bool _notifyOnPrinterError;
 
   // Mobile guard fields
   late bool _keepScreenAwake;
@@ -146,6 +148,8 @@ class _SettingsPageState extends State<SettingsPage> {
     _notifyChannel = cfg.notify.channel;
     _notifyUrlCtrl = TextEditingController(text: cfg.notify.url);
     _notifyOnWarning = cfg.notify.notifyOnWarning;
+    _notifyOnFinish = cfg.notify.notifyOnFinish;
+    _notifyOnPrinterError = cfg.notify.notifyOnPrinterError;
 
     _keepScreenAwake = cfg.mobile.keepScreenAwakeOnMonitor;
     _androidGuard = cfg.mobile.androidForegroundGuard;
@@ -194,6 +198,8 @@ class _SettingsPageState extends State<SettingsPage> {
       _notifyChannel = cfg.notify.channel;
       _notifyUrlCtrl.text = cfg.notify.url;
       _notifyOnWarning = cfg.notify.notifyOnWarning;
+      _notifyOnFinish = cfg.notify.notifyOnFinish;
+      _notifyOnPrinterError = cfg.notify.notifyOnPrinterError;
 
       _keepScreenAwake = cfg.mobile.keepScreenAwakeOnMonitor;
       _androidGuard = cfg.mobile.androidForegroundGuard;
@@ -306,6 +312,8 @@ class _SettingsPageState extends State<SettingsPage> {
         channel: _notifyChannel,
         url: _notifyUrlCtrl.text.trim(),
         notifyOnWarning: _notifyOnWarning,
+        notifyOnFinish: _notifyOnFinish,
+        notifyOnPrinterError: _notifyOnPrinterError,
       ),
       mobile: MobileGuardConfig(
         keepScreenAwakeOnMonitor: _keepScreenAwake,
@@ -1155,6 +1163,40 @@ class _SettingsPageState extends State<SettingsPage> {
                   ),
                   value: _notifyOnWarning,
                   onChanged: (v) => setState(() => _notifyOnWarning = v),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('打印完成 / 中止推送'),
+                  subtitle: const Text(
+                    '打完取件或异常中止时带图通知',
+                    style: TextStyle(fontSize: 12, color: AppColors.muted),
+                  ),
+                  value: _notifyOnFinish,
+                  onChanged: (v) => setState(() => _notifyOnFinish = v),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('断料 / 堵头 / 硬件异常推送'),
+                  subtitle: const Text(
+                    '打印机上报 HMS 或错误码时带图通知',
+                    style: TextStyle(fontSize: 12, color: AppColors.muted),
+                  ),
+                  value: _notifyOnPrinterError,
+                  onChanged: (v) => setState(() => _notifyOnPrinterError = v),
+                ),
+                const Padding(
+                  padding: EdgeInsets.only(bottom: 8),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      '📸 本机提醒与企微/Webhook 自动附现场原图；Bark/钉钉/飞书通过桌面端远程隧道推送时自动带图。',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: AppColors.muted,
+                        height: 1.4,
+                      ),
+                    ),
+                  ),
                 ),
                 const SizedBox(height: 6),
                 Align(

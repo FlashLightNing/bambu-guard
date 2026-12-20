@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import '../models/app_config.dart';
 import '../models/inspection_record.dart';
 import '../models/printer_status.dart';
+import 'bambu_error_codes.dart';
 
 class RemoteSnapshotState {
   const RemoteSnapshotState({
@@ -231,8 +232,17 @@ class RemoteDesktopClient {
       final c = data['camera'] as Map<String, dynamic>? ?? const {};
       final m = data['monitor'] as Map<String, dynamic>? ?? const {};
 
+      final rawActiveErrors = p['active_errors'];
+      final activeErrors = rawActiveErrors is List
+          ? rawActiveErrors
+              .whereType<Map<String, dynamic>>()
+              .map(PrinterErrorInfo.fromJson)
+              .toList()
+          : const <PrinterErrorInfo>[];
+
       final printer = PrinterStatus(
         connected: (p['connected'] as bool?) ?? false,
+        cloudAuthExpired: (p['cloud_auth_expired'] as bool?) ?? false,
         lastError: (p['last_error'] ?? '').toString(),
         lastUpdateMs: ((p['last_update_ts'] as num?)?.toDouble() ?? 0) > 0
             ? (((p['last_update_ts'] as num).toDouble()) * 1000).round()
@@ -249,6 +259,8 @@ class RemoteDesktopClient {
         bedTargetTemper: (p['bed_target_temper'] as num?)?.toDouble() ?? 0.0,
         subtaskName: (p['subtask_name'] ?? '').toString(),
         chamberLight: (p['chamber_light'] ?? 'unknown').toString(),
+        printError: (p['print_error'] as num?)?.toInt() ?? 0,
+        activeErrors: activeErrors,
       );
 
       final camera = CameraStatus(

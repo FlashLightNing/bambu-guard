@@ -5,7 +5,7 @@ import json
 import logging
 import time
 from datetime import datetime
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from .ai_detector import InspectionResult, analyze_frame
 from .bambu_camera import BambuCameraClient
@@ -18,16 +18,29 @@ logger = logging.getLogger("bambuguard.monitor")
 MAX_HISTORY_ITEMS = 60
 
 
+def _format_duration(seconds: float) -> str:
+    secs = max(0, int(seconds))
+    hours, rem = divmod(secs, 3600)
+    mins, _ = divmod(rem, 60)
+    if hours > 0:
+        return f"{hours} 小时 {mins} 分钟"
+    if mins > 0:
+        return f"{mins} 分钟"
+    return f"{secs} 秒"
+
+
 class PrintMonitor:
     def __init__(
         self,
         config_store: ConfigStore,
         camera: BambuCameraClient,
         mqtt_client: BambuMQTTClient,
+        public_image_url_builder: Optional[Callable[[str], str]] = None,
     ) -> None:
         self._config_store = config_store
         self._camera = camera
         self._mqtt = mqtt_client
+        self._public_image_url_builder = public_image_url_builder
         self._task: Optional[asyncio.Task] = None
         self._inspect_lock = asyncio.Lock()
         self._consecutive_failures: int = 0
@@ -36,6 +49,14 @@ class PrintMonitor:
         self._is_checking: bool = False
         self._alert_active: bool = False
         self._history: list[dict[str, Any]] = self._load_history()
+        # Printer lifecycle & fault event tracking
+        self._prev_gcode_state: str = ""
+        self._was_actively_printing: bool = False
+        self._job_start_ts: float = 0.0
+        self._job_name: str = ""
+        self._notified_error_codes: set[str] = set()
+        self._error_baseline_ready: bool = False
+        self._cloud_expired_notified: bool = False
 
     def _load_history(self) -> list[dict[str, Any]]:
         if HISTORY_JSON.exists():
@@ -58,9 +79,9 @@ class PrintMonitor:
             json.dumps(self._history[:MAX_HISTORY_ITEMS], ensure_ascii=False, indent=2),
             encoding="utf-8",
         )
-        # Clean up old snapshot images beyond retention
+        # Clean up old AI inspection snapshots beyond retention (keep recent evt_*.jpg event images)
         keep_files = {item.get("image_file") for item in self._history if item.get("image_file")}
-        for f in hist_dir.glob("*.jpg"):
+        for f in hist_dir.glob("snap_*.jpg"):
             if f.name not in keep_files:
                 try:
                     f.unlink()
@@ -134,11 +155,166 @@ class PrintMonitor:
             "last_result": self._history[0] if self._history else None,
         }
 
+    def build_public_image_url(self, filename: str) -> str:
+        if not filename or not self._public_image_url_builder:
+            return ""
+        try:
+            return self._public_image_url_builder(filename) or ""
+        except Exception:
+            return ""
+
+    def capture_event_snapshot(self, tag: str) -> tuple[Optional[bytes], str]:
+        """Grab latest camera JPEG and persist under history dir for signed public image URL."""
+        jpeg, _ = self._camera.get_latest_frame()
+        if not jpeg:
+            return None, ""
+        hist_dir = self.get_history_dir()
+        hist_dir.mkdir(parents=True, exist_ok=True)
+        fname = f"evt_{int(time.time())}_{tag}.jpg"
+        try:
+            (hist_dir / fname).write_bytes(jpeg)
+            # Keep at most 20 recent event snapshots so disk won't grow unbounded
+            evt_files = sorted(hist_dir.glob("evt_*.jpg"), key=lambda p: p.stat().st_mtime, reverse=True)
+            for stale in evt_files[20:]:
+                try:
+                    stale.unlink()
+                except Exception:
+                    pass
+            return jpeg, self.build_public_image_url(fname)
+        except Exception:
+            return jpeg, ""
+
+    async def _check_printer_events(self) -> None:
+        cfg = self._config_store.get()
+        mqtt_state = self._mqtt.status()
+
+        # 1) Bambu Cloud token expiry reminder (deduplicated until recovered)
+        cloud_expired = bool(mqtt_state.get("cloud_auth_expired"))
+        if cloud_expired and not self._cloud_expired_notified:
+            self._cloud_expired_notified = True
+            if cfg.notify.enabled:
+                await send_notification(
+                    cfg.notify,
+                    title=f"🔑 {cfg.printer.name} 拓竹账号登录已过期",
+                    body=(
+                        "云端 MQTT 鉴权被拒绝，当前无法自动暂停或读取打印机状态。\n"
+                        "请打开 BambuGuard 配置页重新获取验证码登录。"
+                    ),
+                )
+        elif not cloud_expired and self._cloud_expired_notified:
+            self._cloud_expired_notified = False
+
+        if not mqtt_state.get("connected") or not mqtt_state.get("last_update_ts"):
+            return
+
+        # 2) Hardware / HMS / filament runout / clog errors
+        active_errors = mqtt_state.get("active_errors") or []
+        current_codes = {str(e.get("code") or "") for e in active_errors if e.get("code")}
+        if not self._error_baseline_ready:
+            self._notified_error_codes = set(current_codes)
+            self._error_baseline_ready = True
+        else:
+            # Clear resolved errors so future recurrences can notify again
+            self._notified_error_codes &= current_codes
+            new_errors = [
+                e for e in active_errors
+                if e.get("code") and str(e["code"]) not in self._notified_error_codes
+            ]
+            if new_errors:
+                for e in new_errors:
+                    self._notified_error_codes.add(str(e["code"]))
+                if cfg.notify.enabled and cfg.notify.notify_on_printer_error:
+                    first = new_errors[0]
+                    summary_lines = [f"• {e.get('title', '硬件异常')}（{e.get('code')}）" for e in new_errors[:3]]
+                    job_name = str(mqtt_state.get("subtask_name") or "").strip()
+                    body_lines = [
+                        *summary_lines,
+                        f"状态：{mqtt_state.get('gcode_state')} · 进度 {mqtt_state.get('mc_percent')}%（第 {mqtt_state.get('layer_num')} 层）",
+                        f"温度：喷嘴 {round(float(mqtt_state.get('nozzle_temper') or 0))}°C / 热床 {round(float(mqtt_state.get('bed_temper') or 0))}°C",
+                    ]
+                    if job_name:
+                        body_lines.insert(0, f"任务：{job_name}")
+                    jpeg, img_url = self.capture_event_snapshot("error")
+                    await send_notification(
+                        cfg.notify,
+                        title=f"⚠️ {cfg.printer.name} {first.get('title', '打印机异常')}",
+                        body="\n".join(body_lines),
+                        image_bytes=jpeg,
+                        image_url=img_url,
+                    )
+
+        # 3) Print finish / failed transition alerts (ignore cold-start snapshots)
+        curr_state = str(mqtt_state.get("gcode_state") or "UNKNOWN").upper()
+        if curr_state == "UNKNOWN":
+            return
+
+        subtask = str(mqtt_state.get("subtask_name") or "").strip()
+        if subtask:
+            self._job_name = subtask
+
+        if curr_state in ("RUNNING", "PREPARE"):
+            if not self._was_actively_printing:
+                self._was_actively_printing = True
+                self._job_start_ts = time.time()
+        elif curr_state == "FINISH":
+            if self._prev_gcode_state in ("RUNNING", "PREPARE", "PAUSE") and self._was_actively_printing:
+                elapsed = (time.time() - self._job_start_ts) if self._job_start_ts > 0 else 0
+                if cfg.notify.enabled and cfg.notify.notify_on_finish:
+                    lines = []
+                    if self._job_name:
+                        lines.append(f"任务：{self._job_name}")
+                    lines.append(
+                        f"总层数：{mqtt_state.get('layer_num')}/{mqtt_state.get('total_layer_num')} · 进度 100%"
+                    )
+                    if elapsed >= 60:
+                        lines.append(f"本次监测耗时：{_format_duration(elapsed)}")
+                    lines.append("热床降温后即可取件。")
+                    jpeg, img_url = self.capture_event_snapshot("finish")
+                    await send_notification(
+                        cfg.notify,
+                        title=f"✅ {cfg.printer.name} 打印完成",
+                        body="\n".join(lines),
+                        image_bytes=jpeg,
+                        image_url=img_url,
+                    )
+            self._was_actively_printing = False
+            self._job_start_ts = 0.0
+        elif curr_state == "FAILED":
+            if self._prev_gcode_state in ("RUNNING", "PREPARE", "PAUSE") and self._was_actively_printing:
+                if cfg.notify.enabled and cfg.notify.notify_on_finish:
+                    lines = []
+                    if self._job_name:
+                        lines.append(f"任务：{self._job_name}")
+                    lines.append(
+                        f"中止进度：{mqtt_state.get('mc_percent')}%（第 {mqtt_state.get('layer_num')}/{mqtt_state.get('total_layer_num')} 层）"
+                    )
+                    lines.append("请查看现场画面确认是否已手动取消或发生异常。")
+                    jpeg, img_url = self.capture_event_snapshot("failed")
+                    await send_notification(
+                        cfg.notify,
+                        title=f"❌ {cfg.printer.name} 打印已中止",
+                        body="\n".join(lines),
+                        image_bytes=jpeg,
+                        image_url=img_url,
+                    )
+            self._was_actively_printing = False
+            self._job_start_ts = 0.0
+        elif curr_state == "IDLE":
+            self._was_actively_printing = False
+            self._job_start_ts = 0.0
+
+        self._prev_gcode_state = curr_state
+
     async def _loop(self) -> None:
         while True:
             cfg = self._config_store.get()
             interval = max(15, int(cfg.ai.interval_seconds))
             now = time.time()
+
+            try:
+                await self._check_printer_events()
+            except Exception as exc:
+                logger.warning("Printer event check error: %s", exc)
 
             if cfg.ai.enabled:
                 should_run = True
@@ -210,13 +386,25 @@ class PrintMonitor:
                         )
                         if actions:
                             body += f"\n已执行：{' / '.join(actions)}"
-                        ok_n, n_msg = await send_notification(cfg.notify, title, body)
+                        ok_n, n_msg = await send_notification(
+                            cfg.notify,
+                            title,
+                            body,
+                            image_bytes=jpeg,
+                            image_url=self.build_public_image_url(img_name),
+                        )
                         actions.append(f"通知({'已推送' if ok_n else n_msg})")
                     action_taken = "；".join(actions)
                 elif res.status == "warning" and cfg.notify.enabled and cfg.notify.notify_on_warning:
                     title = f"⚠️ {cfg.printer.name} 打印预警"
                     body = f"AI 提示：{res.reason}（置信度 {int(res.confidence * 100)}%）"
-                    await send_notification(cfg.notify, title, body)
+                    await send_notification(
+                        cfg.notify,
+                        title,
+                        body,
+                        image_bytes=jpeg,
+                        image_url=self.build_public_image_url(img_name),
+                    )
                     action_taken = "已推送预警"
 
                 record = {

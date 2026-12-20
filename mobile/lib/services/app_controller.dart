@@ -68,6 +68,15 @@ class AppController extends ChangeNotifier {
   int _lanNextCheckMs = 0;
   int _lastFgUpdateMs = 0;
 
+  // Printer lifecycle, fault & cloud auth expiry event tracking
+  String _prevGcodeState = '';
+  bool _wasActivelyPrinting = false;
+  int _jobStartMs = 0;
+  String _jobName = '';
+  bool _errorBaselineReady = false;
+  final Set<String> _notifiedErrorCodes = <String>{};
+  bool _cloudExpiredNotified = false;
+
   Timer? _monitorTicker;
   StreamSubscription<Uint8List>? _frameSub;
   StreamSubscription<CameraStatus>? _camStatusSub;
@@ -149,11 +158,17 @@ class AppController extends ChangeNotifier {
       _lanPrinterStatus = st;
       if (st.connected) _onLanConnectedActivity();
       _maybeUpdateAndroidNotification();
+      if (!_usingRemote) {
+        unawaited(_handlePrinterEvents(st, fromRemote: false));
+      }
       notifyListeners();
     });
 
     _remoteStateSub = _remote.stateStream.listen((st) {
       _remoteState = st;
+      if (_usingRemote) {
+        unawaited(_handlePrinterEvents(st.printer, fromRemote: true));
+      }
       notifyListeners();
     });
     _remoteFrameSub = _remote.frameStream.listen((frame) {
@@ -412,14 +427,16 @@ class AppController extends ChangeNotifier {
   Future<(bool, String)> testNotification() async {
     final results = <String>[];
     var anyOk = false;
+    final frame = latestFrame;
 
     if (_config.notify.localAlertEnabled) {
       await _notifier.showLocalAlarm(
         title: '✅ $displayPrinterName 本地警报测试',
-        body: '手机本地高优先级报警通道正常！检测到炒面时会第一时间响铃提醒。',
+        body: '手机本地高优先级报警通道正常！检测到炒面、打印完成或断料故障时会附现场图提醒。',
         critical: false,
+        imageBytes: frame,
       );
-      results.add('本机通知已触发');
+      results.add(frame != null ? '本机通知已触发（已附现场图）' : '本机通知已触发');
       anyOk = true;
     }
 
@@ -429,6 +446,7 @@ class AppController extends ChangeNotifier {
         title: '✅ $displayPrinterName 测试通知',
         body: 'BambuGuard 手机端外部推送通道连接正常！',
         force: true,
+        imageBytes: frame,
       );
       results.add('外部推送: $msg');
       anyOk = anyOk || ok;
@@ -438,6 +456,164 @@ class AppController extends ChangeNotifier {
       return (false, '请先开启「本机警报」或填写外部推送 URL');
     }
     return (anyOk, results.join('；'));
+  }
+
+  String _formatDurationMs(int ms) {
+    final secs = (ms / 1000).round().clamp(0, 1 << 30);
+    final hours = secs ~/ 3600;
+    final mins = (secs % 3600) ~/ 60;
+    if (hours > 0) return '$hours 小时 $mins 分钟';
+    if (mins > 0) return '$mins 分钟';
+    return '$secs 秒';
+  }
+
+  Future<void> _dispatchEventAlert({
+    required String title,
+    required String body,
+    required bool critical,
+    required bool fromRemote,
+    Uint8List? imageBytes,
+  }) async {
+    if (_config.notify.localAlertEnabled) {
+      await _notifier.showLocalAlarm(
+        title: title,
+        body: body,
+        critical: critical,
+        imageBytes: imageBytes,
+      );
+    }
+    // When connected to home desktop tunnel, desktop handles external webhooks to avoid duplicate pushes.
+    if (!fromRemote && _config.notify.enabled) {
+      await _notifier.sendWebhook(
+        _config.notify,
+        title: title,
+        body: body,
+        imageBytes: imageBytes,
+      );
+    }
+  }
+
+  Future<void> _handlePrinterEvents(
+    PrinterStatus st, {
+    required bool fromRemote,
+  }) async {
+    // 1) Bambu Cloud token expiry reminder
+    if (st.cloudAuthExpired && !_cloudExpiredNotified) {
+      _cloudExpiredNotified = true;
+      await _dispatchEventAlert(
+        title: '🔑 $displayPrinterName 拓竹账号登录已过期',
+        body: '云端 MQTT 鉴权被拒绝，当前无法自动暂停或读取状态，请打开设置页重新验证码登录。',
+        critical: true,
+        fromRemote: fromRemote,
+      );
+    } else if (!st.cloudAuthExpired && _cloudExpiredNotified) {
+      _cloudExpiredNotified = false;
+    }
+
+    if (!st.connected || st.lastUpdateMs == 0) return;
+
+    // 2) Hardware / HMS / filament runout / clog errors
+    final currentCodes = st.activeErrors.map((e) => e.code).toSet();
+    if (!_errorBaselineReady) {
+      _notifiedErrorCodes
+        ..clear()
+        ..addAll(currentCodes);
+      _errorBaselineReady = true;
+    } else {
+      _notifiedErrorCodes.removeWhere((c) => !currentCodes.contains(c));
+      final newErrors = st.activeErrors
+          .where((e) => !_notifiedErrorCodes.contains(e.code))
+          .toList();
+      if (newErrors.isNotEmpty) {
+        for (final e in newErrors) {
+          _notifiedErrorCodes.add(e.code);
+        }
+        if (_config.notify.notifyOnPrinterError) {
+          final first = newErrors.first;
+          final lines = <String>[
+            if (st.subtaskName.trim().isNotEmpty) '任务：${st.subtaskName.trim()}',
+            ...newErrors.take(3).map((e) => '• ${e.title}（${e.code}）'),
+            '状态：${st.stateLabel} · 进度 ${st.mcPercent}%（第 ${st.layerNum} 层）',
+            '温度：喷嘴 ${st.nozzleTemper.round()}°C / 热床 ${st.bedTemper.round()}°C',
+          ];
+          await _dispatchEventAlert(
+            title: '⚠️ $displayPrinterName ${first.title}',
+            body: lines.join('\n'),
+            critical: true,
+            fromRemote: fromRemote,
+            imageBytes: latestFrame,
+          );
+        }
+      }
+    }
+
+    // 3) Print finish / failed transition notifications (skip cold-start state)
+    final curr = st.gcodeState.toUpperCase();
+    if (curr == 'UNKNOWN' || curr.isEmpty) return;
+
+    if (st.subtaskName.trim().isNotEmpty) {
+      _jobName = st.subtaskName.trim();
+    }
+
+    if (curr == 'RUNNING' || curr == 'PREPARE') {
+      if (!_wasActivelyPrinting) {
+        _wasActivelyPrinting = true;
+        _jobStartMs = DateTime.now().millisecondsSinceEpoch;
+      }
+    } else if (curr == 'FINISH') {
+      if ((_prevGcodeState == 'RUNNING' ||
+              _prevGcodeState == 'PREPARE' ||
+              _prevGcodeState == 'PAUSE') &&
+          _wasActivelyPrinting) {
+        final elapsedMs = _jobStartMs > 0
+            ? DateTime.now().millisecondsSinceEpoch - _jobStartMs
+            : 0;
+        if (_config.notify.notifyOnFinish) {
+          final lines = <String>[
+            if (_jobName.isNotEmpty) '任务：$_jobName',
+            '总层数：${st.layerNum}/${st.totalLayerNum} · 进度 100%',
+            if (elapsedMs >= 60000) '本次监测耗时：${_formatDurationMs(elapsedMs)}',
+            '热床降温后即可取件。',
+          ];
+          await _dispatchEventAlert(
+            title: '✅ $displayPrinterName 打印完成',
+            body: lines.join('\n'),
+            critical: false,
+            fromRemote: fromRemote,
+            imageBytes: latestFrame,
+          );
+        }
+      }
+      _wasActivelyPrinting = false;
+      _jobStartMs = 0;
+    } else if (curr == 'FAILED') {
+      if ((_prevGcodeState == 'RUNNING' ||
+              _prevGcodeState == 'PREPARE' ||
+              _prevGcodeState == 'PAUSE') &&
+          _wasActivelyPrinting) {
+        if (_config.notify.notifyOnFinish) {
+          final lines = <String>[
+            if (_jobName.isNotEmpty) '任务：$_jobName',
+            '中止进度：${st.mcPercent}%（第 ${st.layerNum}/${st.totalLayerNum} 层）',
+            '请查看现场画面确认是否已手动取消或发生异常。',
+          ];
+          await _dispatchEventAlert(
+            title: '❌ $displayPrinterName 打印已中止',
+            body: lines.join('\n'),
+            critical: true,
+            fromRemote: fromRemote,
+            imageBytes: latestFrame,
+          );
+        }
+      }
+      _wasActivelyPrinting = false;
+      _jobStartMs = 0;
+    } else if (curr == 'IDLE') {
+      _wasActivelyPrinting = false;
+      _jobStartMs = 0;
+    }
+
+    _prevGcodeState = curr;
   }
 
   Future<(bool, String)> shareLatestSnapshot() async {
@@ -612,6 +788,8 @@ class AppController extends ChangeNotifier {
             title: title,
             body: body,
             critical: true,
+            imagePath: imagePath,
+            imageBytes: frame,
           );
           actions.add('本机警报');
         }
@@ -620,6 +798,7 @@ class AppController extends ChangeNotifier {
             _config.notify,
             title: title,
             body: body,
+            imageBytes: frame,
           );
           actions.add('推送(${okWebhook ? '已发' : wMsg})');
         }
@@ -632,6 +811,8 @@ class AppController extends ChangeNotifier {
             title: title,
             body: body,
             critical: false,
+            imagePath: imagePath,
+            imageBytes: frame,
           );
           actions.add('本机预警');
         }
@@ -640,6 +821,7 @@ class AppController extends ChangeNotifier {
             _config.notify,
             title: title,
             body: body,
+            imageBytes: frame,
           );
           actions.add('外部预警');
         }

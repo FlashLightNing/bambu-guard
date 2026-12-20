@@ -174,6 +174,8 @@ class NotifyConfig(BaseModel):
     channel: Literal["bark", "feishu", "dingtalk", "wecom", "webhook"] = "bark"
     url: str = ""
     notify_on_warning: bool = False
+    notify_on_finish: bool = True
+    notify_on_printer_error: bool = True
 
 
 class StorageConfig(BaseModel):

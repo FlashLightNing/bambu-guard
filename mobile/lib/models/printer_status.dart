@@ -1,6 +1,9 @@
+import '../services/bambu_error_codes.dart';
+
 class PrinterStatus {
   const PrinterStatus({
     this.connected = false,
+    this.cloudAuthExpired = false,
     this.lastError = '',
     this.lastUpdateMs = 0,
     this.gcodeState = 'UNKNOWN',
@@ -14,9 +17,12 @@ class PrinterStatus {
     this.bedTargetTemper = 0.0,
     this.subtaskName = '',
     this.chamberLight = 'unknown',
+    this.printError = 0,
+    this.activeErrors = const [],
   });
 
   final bool connected;
+  final bool cloudAuthExpired;
   final String lastError;
   final int lastUpdateMs;
   final String gcodeState;
@@ -30,6 +36,8 @@ class PrinterStatus {
   final double bedTargetTemper;
   final String subtaskName;
   final String chamberLight;
+  final int printError;
+  final List<PrinterErrorInfo> activeErrors;
 
   bool get isPrinting {
     final s = gcodeState.toUpperCase();
@@ -69,6 +77,7 @@ class PrinterStatus {
 
   PrinterStatus copyWith({
     bool? connected,
+    bool? cloudAuthExpired,
     String? lastError,
     int? lastUpdateMs,
     String? gcodeState,
@@ -82,9 +91,12 @@ class PrinterStatus {
     double? bedTargetTemper,
     String? subtaskName,
     String? chamberLight,
+    int? printError,
+    List<PrinterErrorInfo>? activeErrors,
   }) {
     return PrinterStatus(
       connected: connected ?? this.connected,
+      cloudAuthExpired: cloudAuthExpired ?? this.cloudAuthExpired,
       lastError: lastError ?? this.lastError,
       lastUpdateMs: lastUpdateMs ?? this.lastUpdateMs,
       gcodeState: gcodeState ?? this.gcodeState,
@@ -98,6 +110,8 @@ class PrinterStatus {
       bedTargetTemper: bedTargetTemper ?? this.bedTargetTemper,
       subtaskName: subtaskName ?? this.subtaskName,
       chamberLight: chamberLight ?? this.chamberLight,
+      printError: printError ?? this.printError,
+      activeErrors: activeErrors ?? this.activeErrors,
     );
   }
 }
