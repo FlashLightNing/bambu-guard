@@ -588,40 +588,52 @@ class _MonitorPageState extends State<MonitorPage> {
                                   ),
                                 ],
                               ),
-                              // Right group: Printer motion controls
-                              Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  _smallActionBtn(
-                                    icon: Icons.pause,
-                                    label: '暂停',
-                                    color: AppColors.warn,
-                                    onTap: () async {
-                                      final (_, msg) =
-                                          await ctrl.sendControl('pause');
-                                      _toast(msg);
-                                    },
-                                  ),
-                                  const SizedBox(width: 6),
-                                  _smallActionBtn(
-                                    icon: Icons.play_arrow,
-                                    label: '继续',
-                                    color: AppColors.text,
-                                    onTap: () async {
-                                      final (_, msg) =
-                                          await ctrl.sendControl('resume');
-                                      _toast(msg);
-                                    },
-                                  ),
-                                  const SizedBox(width: 6),
-                                  _smallActionBtn(
-                                    icon: Icons.stop,
-                                    label: '停止',
-                                    color: AppColors.danger,
-                                    onTap: _confirmStop,
-                                  ),
-                                ],
-                              ),
+                              // Right group: Printer motion controls (only shown when actively printing or paused)
+                              if (printer.connected &&
+                                  (printer.gcodeState.toUpperCase() == 'RUNNING' ||
+                                      printer.gcodeState.toUpperCase() == 'PREPARE' ||
+                                      printer.gcodeState.toUpperCase() == 'PAUSE'))
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    if (printer.gcodeState.toUpperCase() ==
+                                            'RUNNING' ||
+                                        printer.gcodeState.toUpperCase() ==
+                                            'PREPARE') ...[
+                                      _smallActionBtn(
+                                        icon: Icons.pause,
+                                        label: '暂停',
+                                        color: AppColors.warn,
+                                        onTap: () async {
+                                          final (_, msg) =
+                                              await ctrl.sendControl('pause');
+                                          _toast(msg);
+                                        },
+                                      ),
+                                      const SizedBox(width: 6),
+                                    ],
+                                    if (printer.gcodeState.toUpperCase() ==
+                                        'PAUSE') ...[
+                                      _smallActionBtn(
+                                        icon: Icons.play_arrow,
+                                        label: '继续',
+                                        color: AppColors.text,
+                                        onTap: () async {
+                                          final (_, msg) =
+                                              await ctrl.sendControl('resume');
+                                          _toast(msg);
+                                        },
+                                      ),
+                                      const SizedBox(width: 6),
+                                    ],
+                                    _smallActionBtn(
+                                      icon: Icons.stop,
+                                      label: '停止',
+                                      color: AppColors.danger,
+                                      onTap: _confirmStop,
+                                    ),
+                                  ],
+                                ),
                             ],
                           ),
                           ),
