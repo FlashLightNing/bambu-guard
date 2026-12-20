@@ -1,0 +1,16 @@
+services:
+  bambu-guard:
+    build: .
+    container_name: bambu-guard
+    restart: unless-stopped
+    ports:
+      - "8765:8765"
+    volumes:
+      - ./data:/data
+    # 可选：也可以直接通过网页右侧面板填写，无需修改环境变量
+    # environment:
+    #   - PRINTER_IP=192.168.1.100
+    #   - SERIAL_NUMBER=03900DXXXXXXXXX
+    #   - ACCESS_CODE=12345678
+    #   - AI_PROVIDER=gemini
+    #   - AI_API_KEY=your_api_key

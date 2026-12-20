@@ -1,0 +1,4 @@
+-r requirements.txt
+pywebview>=5.3
+pillow>=10.4.0
+pyinstaller>=6.10.0

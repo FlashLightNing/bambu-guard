@@ -1,0 +1,208 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../models/app_config.dart';
+import '../models/inspection_record.dart';
+
+class LocalStore {
+  static const _kConfigKey = 'bambuguard_config_v1';
+  static const _kHistoryKey = 'bambuguard_history_v1';
+  static const _kSecretAccessCode = 'bambuguard_access_code';
+  static const _kSecretApiKey = 'bambuguard_api_key';
+  static const _kSecretProviderKeys = 'bambuguard_provider_api_keys';
+  static const _kSecretRemoteToken = 'bambuguard_remote_token';
+  static const int maxHistoryItems = 60;
+
+  final FlutterSecureStorage _secureStorage = const FlutterSecureStorage();
+
+  Future<AppConfig> loadConfig() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_kConfigKey);
+    AppConfig cfg = const AppConfig();
+    if (raw != null && raw.isNotEmpty) {
+      try {
+        final map = jsonDecode(raw);
+        if (map is Map<String, dynamic>) {
+          cfg = AppConfig.fromJson(map);
+        }
+      } catch (e) {
+        debugPrint('Failed to decode saved config: $e');
+      }
+    }
+
+    // Hydrate sensitive fields from secure storage (fallback to prefs value)
+    try {
+      final secCode = await _secureStorage.read(key: _kSecretAccessCode);
+      final secKey = await _secureStorage.read(key: _kSecretApiKey);
+      final secProviderKeysRaw =
+          await _secureStorage.read(key: _kSecretProviderKeys);
+      final secRemoteToken = await _secureStorage.read(key: _kSecretRemoteToken);
+
+      if (secCode != null && secCode.isNotEmpty) {
+        cfg = cfg.copyWith(printer: cfg.printer.copyWith(accessCode: secCode));
+      }
+      if (secRemoteToken != null && secRemoteToken.isNotEmpty) {
+        cfg = cfg.copyWith(
+          remote: cfg.remote.copyWith(accessToken: secRemoteToken),
+        );
+      }
+
+      final profiles = Map<String, ProviderProfile>.from(cfg.ai.providerProfiles);
+      if (secProviderKeysRaw != null && secProviderKeysRaw.isNotEmpty) {
+        try {
+          final decoded = jsonDecode(secProviderKeysRaw);
+          if (decoded is Map) {
+            for (final entry in decoded.entries) {
+              final k = entry.key.toString();
+              final v = (entry.value ?? '').toString();
+              final existing = profiles[k] ?? const ProviderProfile();
+              profiles[k] = existing.copyWith(apiKey: v);
+            }
+          }
+        } catch (e) {
+          debugPrint('SecureStorage provider keys parse warning: $e');
+        }
+      }
+
+      // Backward compatibility with legacy single apiKey slot
+      final activeProfile = profiles[cfg.ai.provider];
+      final resolvedActiveKey = (activeProfile?.apiKey.isNotEmpty == true)
+          ? activeProfile!.apiKey
+          : (secKey != null && secKey.isNotEmpty ? secKey : cfg.ai.apiKey);
+
+      profiles[cfg.ai.provider] = (activeProfile ??
+              ProviderProfile(
+                baseUrl: cfg.ai.baseUrl,
+                model: cfg.ai.model,
+              ))
+          .copyWith(apiKey: resolvedActiveKey);
+
+      cfg = cfg.copyWith(
+        ai: cfg.ai.copyWith(
+          apiKey: resolvedActiveKey,
+          providerProfiles: profiles,
+        ),
+      );
+    } catch (e) {
+      debugPrint('SecureStorage read fallback: $e');
+    }
+
+    return cfg;
+  }
+
+  Future<void> saveConfig(AppConfig cfg) async {
+    final prefs = await SharedPreferences.getInstance();
+    final providerKeyMap = <String, String>{};
+    for (final entry in cfg.ai.providerProfiles.entries) {
+      providerKeyMap[entry.key] = entry.value.apiKey;
+    }
+    providerKeyMap[cfg.ai.provider] = cfg.ai.apiKey;
+
+    bool savedSecretsSecurely = false;
+    try {
+      await _secureStorage.write(
+        key: _kSecretAccessCode,
+        value: cfg.printer.accessCode,
+      );
+      await _secureStorage.write(
+        key: _kSecretApiKey,
+        value: cfg.ai.apiKey,
+      );
+      await _secureStorage.write(
+        key: _kSecretProviderKeys,
+        value: jsonEncode(providerKeyMap),
+      );
+      await _secureStorage.write(
+        key: _kSecretRemoteToken,
+        value: cfg.remote.accessToken,
+      );
+      savedSecretsSecurely = true;
+    } catch (e) {
+      debugPrint('SecureStorage write fallback: $e');
+    }
+
+    final jsonMap = cfg.toJson(includeSecrets: !savedSecretsSecurely);
+    await prefs.setString(_kConfigKey, jsonEncode(jsonMap));
+  }
+
+  Future<Directory> _historyDir() async {
+    final docs = await getApplicationDocumentsDirectory();
+    final dir = Directory('${docs.path}/bambuguard_history');
+    if (!await dir.exists()) {
+      await dir.create(recursive: true);
+    }
+    return dir;
+  }
+
+  Future<String> saveSnapshot(Uint8List jpeg, {required String trigger}) async {
+    final dir = await _historyDir();
+    final ts = DateTime.now().millisecondsSinceEpoch;
+    final file = File('${dir.path}/snap_${ts}_$trigger.jpg');
+    await file.writeAsBytes(jpeg, flush: true);
+    return file.path;
+  }
+
+  Future<List<InspectionRecord>> loadHistory() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_kHistoryKey);
+    if (raw == null || raw.isEmpty) return [];
+    try {
+      final list = jsonDecode(raw);
+      if (list is List) {
+        return list
+            .whereType<Map<String, dynamic>>()
+            .map(InspectionRecord.fromJson)
+            .take(maxHistoryItems)
+            .toList();
+      }
+    } catch (e) {
+      debugPrint('Failed to decode history: $e');
+    }
+    return [];
+  }
+
+  Future<void> saveHistory(List<InspectionRecord> records) async {
+    final trimmed = records.take(maxHistoryItems).toList();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      _kHistoryKey,
+      jsonEncode(trimmed.map((e) => e.toJson()).toList()),
+    );
+
+    // Clean up orphaned snapshot images
+    try {
+      final dir = await _historyDir();
+      final keepPaths = trimmed
+          .map((e) => e.imagePath)
+          .where((p) => p.isNotEmpty)
+          .toSet();
+      await for (final entity in dir.list()) {
+        if (entity is File &&
+            entity.path.endsWith('.jpg') &&
+            !keepPaths.contains(entity.path)) {
+          await entity.delete();
+        }
+      }
+    } catch (e) {
+      debugPrint('History image cleanup warning: $e');
+    }
+  }
+
+  Future<void> clearHistory() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_kHistoryKey);
+    try {
+      final dir = await _historyDir();
+      if (await dir.exists()) {
+        await dir.delete(recursive: true);
+      }
+    } catch (e) {
+      debugPrint('Failed to clear history dir: $e');
+    }
+  }
+}

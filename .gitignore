@@ -1,0 +1,17 @@
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+data/
+.env
+.env.*
+config.json
+build/
+dist/
+*.spec
+assets/*.icns
+assets/*.ico
+*.p12
+*.jks
+*.keystore
+*.mobileprovision
