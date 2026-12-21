@@ -199,14 +199,13 @@ async def update_config(new_cfg: AppConfig, request: Request):
     old_printer = old_cfg.printer.model_dump()
     if not new_cfg.remote.access_token.strip():
         new_cfg.remote.access_token = old_cfg.remote.access_token or secrets.token_urlsafe(24)
-    # Preserve cloud token/uid if client didn't echo them back when staying in cloud mode
-    if new_cfg.printer.connection_mode == "cloud":
-        if not new_cfg.printer.cloud_token.strip() and old_cfg.printer.cloud_token:
-            new_cfg.printer.cloud_token = old_cfg.printer.cloud_token
-        if not new_cfg.printer.cloud_uid.strip() and old_cfg.printer.cloud_uid:
-            new_cfg.printer.cloud_uid = old_cfg.printer.cloud_uid
-        if not new_cfg.printer.cloud_account.strip() and old_cfg.printer.cloud_account:
-            new_cfg.printer.cloud_account = old_cfg.printer.cloud_account
+    # Preserve saved cloud credentials unless explicitly cleared via /api/cloud/logout
+    if not new_cfg.printer.cloud_token.strip() and old_cfg.printer.cloud_token:
+        new_cfg.printer.cloud_token = old_cfg.printer.cloud_token
+    if not new_cfg.printer.cloud_uid.strip() and old_cfg.printer.cloud_uid:
+        new_cfg.printer.cloud_uid = old_cfg.printer.cloud_uid
+    if not new_cfg.printer.cloud_account.strip() and old_cfg.printer.cloud_account:
+        new_cfg.printer.cloud_account = old_cfg.printer.cloud_account
     saved = config_store.save(new_cfg)
     if saved.printer.model_dump() != old_printer:
         camera_client.start(saved.printer)

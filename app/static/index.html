@@ -635,7 +635,7 @@
           <img id="cam-img" src="/api/camera/stream" alt="Bambu Camera" onerror="onCamError()" onload="onCamLoad()" />
           <div class="camera-placeholder" id="cam-placeholder">
             尚未收到打印机视频流<br />
-            <small>请在右侧填写拓竹打印机 IP、序列号、局域网访问码并保存</small>
+            <small id="cam-placeholder-hint">请在右侧选择打印机接入方式并完成配置</small>
           </div>
           <div class="cam-badge" id="cam-badge">● LIVE</div>
           <div class="cam-ai-badge" id="cam-ai-badge">等待巡检</div>
@@ -1420,6 +1420,24 @@
       if (saveBtn) saveBtn.style.display = currentConnectionMode ? "inline-flex" : "none";
     }
 
+    function updateCamPlaceholderHint() {
+      const hint = document.getElementById("cam-placeholder-hint");
+      if (!hint) return;
+      if (currentConnectionMode === "cloud") {
+        if (!cloudLoggedIn) {
+          hint.textContent = "请在右侧使用手机号 / 邮箱登录拓竹账号";
+        } else if (!document.getElementById("cfg-cloud-printer-ip").value.trim()) {
+          hint.textContent = "已登录拓竹账号，请在右侧填写打印机局域网 IP 以查看实时画面";
+        } else {
+          hint.textContent = "正在加载局域网实时画面…（如持续黑屏可点击下方刷新按钮）";
+        }
+      } else if (currentConnectionMode === "lan") {
+        hint.textContent = "请在右侧填写拓竹打印机 IP、序列号、局域网访问码并保存";
+      } else {
+        hint.textContent = "请在右侧选择打印机接入方式并完成配置";
+      }
+    }
+
     function renderPrinterModeUI() {
       document.getElementById("printer-mode-picker").style.display = currentConnectionMode === "" ? "flex" : "none";
       document.getElementById("printer-mode-lan").style.display = currentConnectionMode === "lan" ? "flex" : "none";
@@ -1431,6 +1449,7 @@
           document.getElementById("cloud-account-label").textContent = cloudAccount || "已登录";
         }
       }
+      updateCamPlaceholderHint();
       updateStepVisibility();
     }
 
@@ -1560,6 +1579,13 @@
           document.getElementById("cfg-cloud-code").value = "";
           renderCloudDeviceSelect(p.serial_number || "");
           renderPrinterModeUI();
+          const mLabel = (PRINTER_MODELS[p.model] && PRINTER_MODELS[p.model].label) || p.model || "";
+          const shortModel = mLabel.replace("Bambu Lab ", "");
+          document.getElementById("sum-printer").textContent = `云账号 · ${p.name || shortModel || "已登录"}`;
+          setTimeout(() => {
+            const img = document.getElementById("cam-img");
+            if (img) img.src = "/api/camera/stream?t=" + Date.now();
+          }, 500);
           pollStatus();
         }
       } catch (e) {
@@ -1595,6 +1621,7 @@
       cloudAccount = "";
       cloudDevices = [];
       renderPrinterModeUI();
+      document.getElementById("sum-printer").textContent = "云账号 · 待登录";
       showToast("已退出拓竹账号");
       pollStatus();
     }
@@ -1632,11 +1659,13 @@
       } catch (e) {}
     }
 
+    let lastAutoStreamRetryTs = 0;
     function onCamLoad() {
       document.getElementById("cam-placeholder").style.display = "none";
     }
     function onCamError() {
       document.getElementById("cam-placeholder").style.display = "block";
+      updateCamPlaceholderHint();
     }
     async function reloadStream() {
       try {
@@ -2133,6 +2162,17 @@
         document.getElementById("cam-badge").textContent = cam.connected
           ? `● LIVE${cam.frame_age_sec != null ? ` (${cam.frame_age_sec}s)` : ""}`
           : "○ 离线";
+
+        // Auto-attach MJPEG stream if backend camera is already online with frames while UI still shows placeholder
+        const placeholderEl = document.getElementById("cam-placeholder");
+        if (cam.connected && cam.has_frame && placeholderEl && placeholderEl.style.display !== "none") {
+          const nowMs = Date.now();
+          if (nowMs - lastAutoStreamRetryTs > 4000) {
+            lastAutoStreamRetryTs = nowMs;
+            const img = document.getElementById("cam-img");
+            if (img) img.src = "/api/camera/stream?t=" + nowMs;
+          }
+        }
 
         if (m.last_result) {
           document.getElementById("cam-ai-badge").textContent =
