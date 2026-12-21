@@ -202,7 +202,11 @@ class BambuMqttClient {
         cloudAuthExpired: false,
         lastError: '',
       ));
-      requestPushall();
+      // Only request pushall in LAN mode; on newer firmware cloud MQTT
+      // pushall commands can trigger HMS 0500-0500-0001-0007 verification errors.
+      if (!useCloud) {
+        requestPushall();
+      }
     } catch (e) {
       if (!_running || gen != _generation) return;
       final code = client.connectionStatus?.returnCode;

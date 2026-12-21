@@ -29,6 +29,7 @@ DATA_DIR = _resolve_data_dir()
 CONFIG_PATH = DATA_DIR / "config.json"
 HISTORY_DIR = DATA_DIR / "history"
 HISTORY_JSON = DATA_DIR / "history.json"
+TEMP_HISTORY_JSON = DATA_DIR / "temp_history.json"
 
 
 DEFAULT_SYSTEM_PROMPT = """你是一名专业的 3D 打印质量监控专家。请仔细观察这张拓竹 3D 打印机热床的实时摄像头画面，判断当前打印是否出现严重异常。

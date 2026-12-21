@@ -81,6 +81,7 @@ class AppController extends ChangeNotifier {
   final List<TempSample> _tempHistory = <TempSample>[];
   String _tempTaskName = '';
   int _lastTempSampleMs = 0;
+  int _lastTempSaveMs = 0;
   String _tempPrevState = '';
 
   Timer? _monitorTicker;
@@ -152,6 +153,11 @@ class AppController extends ChangeNotifier {
 
     _config = await _store.loadConfig();
     _lanHistory = await _store.loadHistory();
+    final (savedTaskName, savedTempPts) = await _store.loadTempHistory();
+    _tempTaskName = savedTaskName;
+    _tempHistory
+      ..clear()
+      ..addAll(savedTempPts);
 
     _frameSub = _camera.frameStream.listen((frame) {
       _lanLatestFrame = frame;
@@ -879,6 +885,7 @@ class AppController extends ChangeNotifier {
         _tempPrevState == 'PAUSE';
     final isActive = curState == 'RUNNING' || curState == 'PREPARE';
 
+    var resetTemp = false;
     if (isActive &&
         (!wasActive ||
             (curTask.isNotEmpty &&
@@ -887,6 +894,7 @@ class AppController extends ChangeNotifier {
       _tempHistory.clear();
       _tempTaskName = curTask;
       _lastTempSampleMs = 0;
+      resetTemp = true;
     } else if (curTask.isNotEmpty && _tempTaskName.isEmpty && isActive) {
       _tempTaskName = curTask;
     }
@@ -908,6 +916,10 @@ class AppController extends ChangeNotifier {
           bedTarget: st.bedTargetTemper,
         ),
       );
+      if (resetTemp || (nowMs - _lastTempSaveMs) >= 30000) {
+        _lastTempSaveMs = nowMs;
+        unawaited(_store.saveTempHistory(_tempTaskName, List.of(_tempHistory)));
+      }
     }
   }
 

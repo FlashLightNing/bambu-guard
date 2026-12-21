@@ -68,6 +68,11 @@ _HMS_LEVEL_LABEL: dict[int, str] = {
     4: "提示",
 }
 
+# Non-hardware firmware security rejections that should not trigger hardware fault alerts.
+_IGNORED_HMS_CODES: set[str] = {
+    "0500-0500-0001-0007",  # MQTT Command verification failed (firmware security gate)
+}
+
 
 def format_print_error_code(err_int: int) -> str:
     hex_str = f"{err_int & 0xFFFFFFFF:08X}"
@@ -139,7 +144,7 @@ def parse_printer_errors(print_error: Any, hms_list: Any) -> list[dict[str, Any]
             if severity not in (1, 2):
                 continue
             hms_str = format_hms_code(attr, code)
-            if hms_str in seen:
+            if hms_str in _IGNORED_HMS_CODES or hms_str in seen:
                 continue
             seen.add(hms_str)
             results.append(

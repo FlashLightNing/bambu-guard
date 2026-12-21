@@ -8,10 +8,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/app_config.dart';
 import '../models/inspection_record.dart';
+import '../models/printer_status.dart';
 
 class LocalStore {
   static const _kConfigKey = 'bambuguard_config_v1';
   static const _kHistoryKey = 'bambuguard_history_v1';
+  static const _kTempHistoryKey = 'bambuguard_temp_history_v1';
   static const _kSecretAccessCode = 'bambuguard_access_code';
   static const _kSecretApiKey = 'bambuguard_api_key';
   static const _kSecretProviderKeys = 'bambuguard_provider_api_keys';
@@ -253,5 +255,59 @@ class LocalStore {
       debugPrint('Failed to clear history dir: $e');
     }
     return (removed, double.parse((freedBytes / 1024 / 1024).toStringAsFixed(2)));
+  }
+
+  Future<(String, List<TempSample>)> loadTempHistory() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_kTempHistoryKey);
+    if (raw == null || raw.isEmpty) return ('', const <TempSample>[]);
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return ('', const <TempSample>[]);
+      final taskName = (decoded['task_name'] ?? '').toString();
+      final rawPts = decoded['points'];
+      final pts = <TempSample>[];
+      if (rawPts is List) {
+        for (final item in rawPts) {
+          if (item is Map) {
+            pts.add(
+              TempSample(
+                tsMs: (item['ts'] as num?)?.toInt() ?? 0,
+                nozzle: (item['n'] as num?)?.toDouble() ?? 0,
+                nozzleTarget: (item['nt'] as num?)?.toDouble() ?? 0,
+                bed: (item['b'] as num?)?.toDouble() ?? 0,
+                bedTarget: (item['bt'] as num?)?.toDouble() ?? 0,
+              ),
+            );
+          }
+        }
+      }
+      return (taskName, pts);
+    } catch (_) {
+      return ('', const <TempSample>[]);
+    }
+  }
+
+  Future<void> saveTempHistory(String taskName, List<TempSample> points) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final payload = {
+        'task_name': taskName,
+        'points': points
+            .map(
+              (p) => {
+                'ts': p.tsMs,
+                'n': double.parse(p.nozzle.toStringAsFixed(1)),
+                'nt': double.parse(p.nozzleTarget.toStringAsFixed(1)),
+                'b': double.parse(p.bed.toStringAsFixed(1)),
+                'bt': double.parse(p.bedTarget.toStringAsFixed(1)),
+              },
+            )
+            .toList(),
+      };
+      await prefs.setString(_kTempHistoryKey, jsonEncode(payload));
+    } catch (e) {
+      debugPrint('Failed to save temp history: $e');
+    }
   }
 }

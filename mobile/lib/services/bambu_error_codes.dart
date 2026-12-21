@@ -117,6 +117,10 @@ String describeBambuErrorCode(String codeStr) {
   return '打印机硬件异常';
 }
 
+const Set<String> _kIgnoredHmsCodes = {
+  '0500-0500-0001-0007', // MQTT Command verification failed (firmware security gate)
+};
+
 List<PrinterErrorInfo> parsePrinterErrors(
   int printError,
   List<dynamic>? hmsList,
@@ -148,7 +152,7 @@ List<PrinterErrorInfo> parsePrinterErrors(
       // Only surface Fatal (1) and Serious (2); ignore transient Common (3) & Info (4).
       if (severity != 1 && severity != 2) continue;
       final hmsStr = formatHmsCode(attr, code);
-      if (seen.contains(hmsStr)) continue;
+      if (_kIgnoredHmsCodes.contains(hmsStr) || seen.contains(hmsStr)) continue;
       seen.add(hmsStr);
       final label = switch (severity) {
         1 => '致命',

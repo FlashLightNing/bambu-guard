@@ -166,6 +166,8 @@ void main() {
       [
         // Serious AMS clog/overload (severity 2 in high 16 bits of code)
         {'attr': 0x07008010, 'code': 0x00020001},
+        // Firmware MQTT verification rejection (non-hardware) should be ignored
+        {'attr': 0x05000500, 'code': 0x00010007},
         // Common warning (severity 3) should be ignored to avoid transient noise
         {'attr': 0x05000500, 'code': 0x00030001},
         // Pure Info (severity 4) should be ignored

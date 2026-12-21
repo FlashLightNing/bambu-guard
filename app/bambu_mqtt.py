@@ -12,7 +12,7 @@ import paho.mqtt.client as mqtt
 
 from .bambu_cloud import get_cloud_endpoints
 from .bambu_errors import parse_printer_errors
-from .config import PrinterConfig
+from .config import PrinterConfig, TEMP_HISTORY_JSON
 
 logger = logging.getLogger("bambuguard.mqtt")
 
@@ -51,11 +51,13 @@ class BambuMQTTClient:
         self._last_error: str = ""
         self._last_update_ts: float = 0.0
         self._last_temp_sample_ts: float = 0.0
+        self._last_temp_save_ts: float = 0.0
         self._temp_history: deque[dict[str, Any]] = deque(maxlen=4000)
         self._temp_task_name: str = ""
         self._temp_started_ts: int = 0
         self._prev_gcode_state: str = ""
         self._seq_id: int = 1
+        self._load_temp_history()
         self._state: dict[str, Any] = {
             "gcode_state": "UNKNOWN",
             "mc_percent": 0,
@@ -167,7 +169,10 @@ class BambuMQTTClient:
                 self._connected = True
                 self._cloud_auth_expired = False
                 self._last_error = ""
-            self.request_pushall()
+            # Only request pushall in LAN mode; on newer firmware cloud MQTT
+            # pushall commands can trigger HMS 0500-0500-0001-0007 verification errors.
+            if self._cfg.connection_mode != "cloud":
+                self.request_pushall()
         else:
             is_cloud_auth = self._cfg.connection_mode == "cloud" and _is_auth_failure_reason(reason_code)
             with self._lock:
@@ -248,6 +253,7 @@ class BambuMQTTClient:
             cur_task = str(self._state.get("subtask_name") or "").strip()
             was_active = self._prev_gcode_state in ("RUNNING", "PREPARE", "PAUSE")
             is_active = cur_state in ("RUNNING", "PREPARE")
+            reset_temp = False
             if is_active and (
                 not was_active
                 or (cur_task and self._temp_task_name and cur_task != self._temp_task_name)
@@ -256,11 +262,13 @@ class BambuMQTTClient:
                 self._temp_started_ts = int(now_ts)
                 self._temp_task_name = cur_task
                 self._last_temp_sample_ts = 0.0
+                reset_temp = True
             elif cur_task and not self._temp_task_name and is_active:
                 self._temp_task_name = cur_task
             if cur_state:
                 self._prev_gcode_state = cur_state
 
+            need_save = False
             if (now_ts - self._last_temp_sample_ts) >= 10.0 or not self._temp_history:
                 self._last_temp_sample_ts = now_ts
                 if not self._temp_started_ts:
@@ -274,6 +282,11 @@ class BambuMQTTClient:
                         "bed_target": round(float(self._state.get("bed_target_temper") or 0.0), 1),
                     }
                 )
+                if reset_temp or (now_ts - self._last_temp_save_ts) >= 30.0:
+                    self._last_temp_save_ts = now_ts
+                    need_save = True
+        if need_save:
+            self._save_temp_history()
 
     @staticmethod
     def _parse_int(val: Any) -> int:
@@ -377,6 +390,39 @@ class BambuMQTTClient:
     def is_printing(self) -> bool:
         with self._lock:
             return str(self._state.get("gcode_state", "")).upper() in ("RUNNING", "PREPARE")
+
+    def _load_temp_history(self) -> None:
+        if not TEMP_HISTORY_JSON.exists():
+            return
+        try:
+            data = json.loads(TEMP_HISTORY_JSON.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                pts = data.get("points")
+                if isinstance(pts, list):
+                    self._temp_history.clear()
+                    for item in pts[-4000:]:
+                        if isinstance(item, dict) and "ts" in item:
+                            self._temp_history.append(item)
+                self._temp_task_name = str(data.get("task_name") or "")
+                self._temp_started_ts = int(data.get("started_ts") or 0)
+        except Exception as exc:
+            logger.debug("Failed to load temp_history.json: %s", exc)
+
+    def _save_temp_history(self) -> None:
+        try:
+            with self._lock:
+                payload = {
+                    "task_name": self._temp_task_name,
+                    "started_ts": self._temp_started_ts,
+                    "points": list(self._temp_history),
+                }
+            TEMP_HISTORY_JSON.parent.mkdir(parents=True, exist_ok=True)
+            TEMP_HISTORY_JSON.write_text(
+                json.dumps(payload, ensure_ascii=False),
+                encoding="utf-8",
+            )
+        except Exception as exc:
+            logger.debug("Failed to save temp_history.json: %s", exc)
 
     def temp_history(self, max_points: int = 240) -> dict[str, Any]:
         with self._lock:
