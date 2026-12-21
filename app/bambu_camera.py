@@ -142,13 +142,12 @@ class BambuCameraClient:
                 tls_sock.settimeout(5.0)
                 tls_sock.sendall(self._build_auth_packet(access_code))
 
-                with self._lock:
-                    self._connected = True
-                    self._last_error = ""
-
+                got_any_frame = False
                 while not self._stop_event.is_set():
                     header = self._recv_exact(tls_sock, 16, self._stop_event)
                     if not header:
+                        if not got_any_frame:
+                            raise ConnectionError("打印机拒绝了视频连接（访问码可能已变更或未开启局域网画面）")
                         break
                     payload_size, _itrack, _flags, _reserved = struct.unpack("<IIII", header)
                     if payload_size == 0 or payload_size > 10_000_000:
@@ -156,6 +155,7 @@ class BambuCameraClient:
                     jpeg = self._recv_exact(tls_sock, payload_size, self._stop_event)
                     if not jpeg:
                         break
+                    got_any_frame = True
                     self._publish_frame(jpeg)
             except Exception as exc:
                 logger.warning("Bambu JPEG camera error (%s:%s): %s", ip, port, exc)

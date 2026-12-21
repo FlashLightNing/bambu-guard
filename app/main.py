@@ -411,13 +411,14 @@ async def cloud_verify(req: CloudVerifyRequest):
     cfg.printer.cloud_token = data["access_token"]
     devices = data.get("devices") or []
     if devices:
-        first = devices[0]
-        if not cfg.printer.serial_number or all(d["serial_number"] != cfg.printer.serial_number for d in devices):
-            cfg.printer.serial_number = first["serial_number"]
-            cfg.printer.name = first["name"]
-            cfg.printer.model = first["model"]  # type: ignore[assignment]
-            if first.get("access_code"):
-                cfg.printer.access_code = first["access_code"]
+        matched = next((d for d in devices if d["serial_number"] == cfg.printer.serial_number), None)
+        target = matched or devices[0]
+        if matched is None:
+            cfg.printer.serial_number = target["serial_number"]
+            cfg.printer.name = target["name"]
+            cfg.printer.model = target["model"]  # type: ignore[assignment]
+        if target.get("access_code"):
+            cfg.printer.access_code = target["access_code"]
     saved = config_store.save(cfg)
     camera_client.start(saved.printer)
     mqtt_client.start(saved.printer)
@@ -441,9 +442,21 @@ async def cloud_list_devices():
     )
     if not ok and "过期" in msg:
         mqtt_client.mark_cloud_auth_expired(msg)
-    if ok and uid and uid != cfg.printer.cloud_uid:
-        cfg.printer.cloud_uid = uid
-        config_store.save(cfg)
+    if ok:
+        changed = False
+        camera_changed = False
+        if uid and uid != cfg.printer.cloud_uid:
+            cfg.printer.cloud_uid = uid
+            changed = True
+        matched = next((d for d in devices if d["serial_number"] == cfg.printer.serial_number), None)
+        if matched and matched.get("access_code") and matched["access_code"] != cfg.printer.access_code:
+            cfg.printer.access_code = matched["access_code"]
+            changed = True
+            camera_changed = True
+        if changed:
+            saved = config_store.save(cfg)
+            if camera_changed:
+                camera_client.start(saved.printer)
     return {"ok": ok, "message": msg, "devices": devices}
 
 
