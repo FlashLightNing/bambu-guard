@@ -219,6 +219,11 @@ async def update_config(new_cfg: AppConfig, request: Request):
     return {"ok": True, "config": saved.model_dump()}
 
 
+@app.get("/api/temp-history")
+async def get_temp_history():
+    return mqtt_client.temp_history()
+
+
 @app.get("/api/status")
 async def get_status():
     return {

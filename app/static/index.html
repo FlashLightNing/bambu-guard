@@ -323,35 +323,170 @@
       color: #fde68a;
     }
 
-    .telemetry-grid {
-      display: grid;
-      grid-template-columns: repeat(5, minmax(0, 1fr));
-      gap: 10px;
-      padding: 14px 16px;
-      border-top: 1px solid var(--border);
+    .progress-section {
+      padding: 12px 16px 4px;
       background: rgba(15, 18, 22, 0.35);
+      border-top: 1px solid var(--border);
     }
-    @media (max-width: 720px) {
-      .telemetry-grid { grid-template-columns: repeat(2, 1fr); }
+    .progress-meta {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 7px;
+      font-size: 12.5px;
+      font-variant-numeric: tabular-nums;
     }
-    .metric {
-      background: var(--surface-2);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 8px 10px;
+    .progress-primary {
+      font-weight: 600;
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      gap: 8px;
     }
-    .metric-label { font-size: 11px; color: var(--muted); }
-    .metric-val { font-size: 16px; font-weight: 600; margin-top: 2px; font-variant-numeric: tabular-nums; }
+    .progress-sub {
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 400;
+    }
     .progress-bar-wrap {
-      height: 5px;
-      background: var(--surface-2);
+      height: 8px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.08);
       overflow: hidden;
     }
     .progress-bar-fill {
       height: 100%;
       width: 0%;
-      background: var(--accent);
-      transition: width 0.4s ease;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #00b862 0%, #22e58b 100%);
+      transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .telemetry-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      padding: 12px 16px 14px;
+      border-top: 1px solid var(--border);
+      background: rgba(15, 18, 22, 0.35);
+    }
+    @media (max-width: 600px) {
+      .telemetry-grid { grid-template-columns: 1fr; }
+    }
+    .temp-card {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 11px 13px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .temp-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .temp-label {
+      font-size: 12px;
+      color: var(--muted);
+      font-weight: 500;
+    }
+    .temp-badge {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.14);
+      color: #cbd5e1;
+    }
+    .temp-badge.ok { background: rgba(0, 196, 106, 0.16); color: #4ade80; }
+    .temp-badge.heating { background: rgba(245, 158, 11, 0.18); color: #fbbf24; }
+    .temp-badge.hot { background: rgba(249, 115, 22, 0.18); color: #fb923c; }
+    .temp-badge.danger { background: rgba(239, 68, 68, 0.18); color: #f87171; }
+    .temp-val-row {
+      display: flex;
+      align-items: baseline;
+      gap: 6px;
+      font-variant-numeric: tabular-nums;
+    }
+    .temp-cur {
+      font-size: 20px;
+      font-weight: 700;
+      color: var(--text);
+      line-height: 1.1;
+    }
+    .temp-target {
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+    .temp-bar {
+      height: 4px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.08);
+      overflow: hidden;
+    }
+    .temp-bar-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 999px;
+      background: #64748b;
+      transition: width 0.4s ease, background 0.3s ease;
+    }
+    .temp-sub {
+      font-size: 11.5px;
+      color: var(--muted);
+      line-height: 1.35;
+    }
+    .temp-trend-wrap {
+      padding: 0 16px 14px;
+      background: rgba(15, 18, 22, 0.35);
+    }
+    .temp-trend-box {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px 8px;
+    }
+    .temp-trend-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 6px;
+      font-size: 11.5px;
+      color: var(--muted);
+      flex-wrap: wrap;
+    }
+    .temp-legend {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-variant-numeric: tabular-nums;
+    }
+    .temp-legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .temp-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 999px;
+      display: inline-block;
+    }
+    .temp-svg-host {
+      position: relative;
+      width: 100%;
+      height: 112px;
+      user-select: none;
+    }
+    .temp-svg-host svg {
+      width: 100%;
+      height: 100%;
+      display: block;
     }
 
     .history-list {
@@ -641,12 +776,19 @@
           <div class="cam-ai-badge" id="cam-ai-badge">等待巡检</div>
         </div>
 
-        <div class="progress-bar-wrap"><div class="progress-bar-fill" id="progress-fill"></div></div>
+        <div class="progress-section">
+          <div class="progress-meta">
+            <span class="progress-primary">
+              <span id="m-progress-pct">--</span>
+              <span class="progress-sub" id="m-progress-layers">等待打印机状态</span>
+            </span>
+            <span class="progress-sub" id="m-remain">--</span>
+          </div>
+          <div class="progress-bar-wrap"><div class="progress-bar-fill" id="progress-fill"></div></div>
+        </div>
 
         <div class="controls-bar">
           <div class="btn-group">
-            <button class="primary" id="btn-inspect" onclick="inspectNow()">🔍 立即 AI 检测</button>
-            <span class="toolbar-divider"></span>
             <button class="icon-btn" id="btn-record" data-tip="开始录屏" aria-label="开始录屏" onclick="toggleRecord()">
               <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="7"/></svg>
             </button>
@@ -660,33 +802,56 @@
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
             </button>
           </div>
-          <div class="btn-group" id="print-action-group" style="display:none;">
-            <button class="warn" id="btn-pause" onclick="sendControl('pause')">⏸ 暂停</button>
-            <button id="btn-resume" onclick="sendControl('resume')">▶️ 继续</button>
-            <button class="danger" id="btn-stop" onclick="confirmStop()">⏹ 停止</button>
+          <div class="btn-group">
+            <button class="primary" id="btn-inspect" onclick="inspectNow()">🔍 立即 AI 检测</button>
+            <span class="btn-group" id="print-action-group" style="display:none;">
+              <button class="warn" id="btn-pause" onclick="sendControl('pause')">⏸ 暂停</button>
+              <button id="btn-resume" onclick="sendControl('resume')">▶️ 继续</button>
+              <button class="danger" id="btn-stop" onclick="confirmStop()">⏹ 停止</button>
+            </span>
           </div>
         </div>
 
         <div class="telemetry-grid">
-          <div class="metric">
-            <div class="metric-label">打印状态</div>
-            <div class="metric-val" id="m-state">--</div>
+          <div class="temp-card">
+            <div class="temp-head">
+              <span class="temp-label">喷嘴温度</span>
+              <span class="temp-badge" id="nozzle-badge">常温</span>
+            </div>
+            <div class="temp-val-row">
+              <span class="temp-cur" id="m-nozzle-cur">--°</span>
+              <span class="temp-target" id="m-nozzle-target">/ --°</span>
+            </div>
+            <div class="temp-bar"><div class="temp-bar-fill" id="nozzle-bar"></div></div>
+            <div class="temp-sub" id="nozzle-sub">等待温度数据</div>
           </div>
-          <div class="metric">
-            <div class="metric-label">进度 / 层数</div>
-            <div class="metric-val" id="m-progress">--</div>
+          <div class="temp-card">
+            <div class="temp-head">
+              <span class="temp-label">热床温度</span>
+              <span class="temp-badge" id="bed-badge">常温</span>
+            </div>
+            <div class="temp-val-row">
+              <span class="temp-cur" id="m-bed-cur">--°</span>
+              <span class="temp-target" id="m-bed-target">/ --°</span>
+            </div>
+            <div class="temp-bar"><div class="temp-bar-fill" id="bed-bar"></div></div>
+            <div class="temp-sub" id="bed-sub">等待温度数据</div>
           </div>
-          <div class="metric">
-            <div class="metric-label">喷嘴温度</div>
-            <div class="metric-val" id="m-nozzle">--</div>
-          </div>
-          <div class="metric">
-            <div class="metric-label">热床温度</div>
-            <div class="metric-val" id="m-bed">--</div>
-          </div>
-          <div class="metric">
-            <div class="metric-label">剩余时间</div>
-            <div class="metric-val" id="m-remain">--</div>
+        </div>
+
+        <div class="temp-trend-wrap">
+          <div class="temp-trend-box">
+            <div class="temp-trend-head">
+              <span id="temp-trend-title">温度趋势 · 任务全程</span>
+              <div class="temp-legend">
+                <span id="temp-hover-readout" style="color:var(--text);font-weight:500;"></span>
+                <span class="temp-legend-item"><span class="temp-dot" style="background:#f97316;"></span>喷嘴</span>
+                <span class="temp-legend-item"><span class="temp-dot" style="background:#38bdf8;"></span>热床</span>
+              </div>
+            </div>
+            <div class="temp-svg-host" id="temp-trend-host">
+              <div class="hint" style="display:flex;align-items:center;justify-content:center;height:100%;">等待采集温度曲线…</div>
+            </div>
           </div>
         </div>
       </div>
@@ -728,7 +893,7 @@
               </span>
               <span class="mode-choice-desc">
                 <span class="mode-item ok"><span class="mode-mark">✓</span><span>局域网监控（实时画面 + AI 告警）</span></span>
-                <span class="mode-item ok"><span class="mode-mark">✓</span><span>离家监控（需桌面端开启远程隧道）</span></span>
+                <span class="mode-item ok"><span class="mode-mark">✓</span><span>离家监控（通过远程隧道）</span></span>
                 <span class="mode-item ok"><span class="mode-mark">✓</span><span>炒面自动中断（需开开发者模式）</span></span>
                 <span class="mode-item no"><span class="mode-mark">✕</span><span>官方 Bambu Handy 远程控制</span></span>
                 <span class="mode-item ok"><span class="mode-mark">✓</span><span>无账号风险（本地离线）</span></span>
@@ -741,7 +906,7 @@
               </span>
               <span class="mode-choice-desc">
                 <span class="mode-item ok"><span class="mode-mark">✓</span><span>局域网监控（实时画面 + AI 告警）</span></span>
-                <span class="mode-item ok"><span class="mode-mark">✓</span><span>离家监控（需桌面端开启远程隧道）</span></span>
+                <span class="mode-item ok"><span class="mode-mark">✓</span><span>离家监控（直接用官方 App）</span></span>
                 <span class="mode-item ok"><span class="mode-mark">✓</span><span>炒面自动中断（免开开发者模式）</span></span>
                 <span class="mode-item ok"><span class="mode-mark">✓</span><span>官方 Bambu Handy 远程控制</span></span>
                 <span class="mode-item no"><span class="mode-mark">✕</span><span>存在账号风险（非官方接口）</span></span>
@@ -1416,6 +1581,8 @@
       const ready = isStep1Ready();
       const sec = document.getElementById("secondary-panels");
       if (sec) sec.style.display = ready ? "flex" : "none";
+      const remotePanel = document.getElementById("panel-remote");
+      if (remotePanel) remotePanel.style.display = currentConnectionMode === "lan" ? "block" : "none";
       const saveBtn = document.getElementById("btn-save-top");
       if (saveBtn) saveBtn.style.display = currentConnectionMode ? "inline-flex" : "none";
     }
@@ -2128,6 +2295,107 @@
       return h > 0 ? `${h}h ${r}m` : `${r}m`;
     }
 
+    function formatEtaClock(mins) {
+      if (!mins || mins <= 0) return "";
+      const eta = new Date(Date.now() + mins * 60000);
+      const hh = String(eta.getHours()).padStart(2, "0");
+      const mm = String(eta.getMinutes()).padStart(2, "0");
+      return `预计 ${hh}:${mm} 完成`;
+    }
+
+    const MATERIAL_TEMP_HINTS = {
+      PLA: { nozzle: [190, 230], bed: [55, 65] },
+      "PLA-CF": { nozzle: [210, 240], bed: [55, 65] },
+      PETG: { nozzle: [230, 260], bed: [70, 80] },
+      "PETG-HF": { nozzle: [230, 260], bed: [70, 80] },
+      ABS: { nozzle: [240, 270], bed: [90, 100] },
+      ASA: { nozzle: [240, 270], bed: [90, 100] },
+      TPU: { nozzle: [210, 240], bed: [35, 50] },
+      PA: { nozzle: [260, 290], bed: [80, 100] },
+    };
+
+    function renderTempCard(kind, curRaw, targetRaw, printer) {
+      const cur = Math.round(Number(curRaw || 0));
+      const target = Math.round(Number(targetRaw || 0));
+      const ftype = (printer.filament_type || "").toUpperCase().trim();
+      const preset = MATERIAL_TEMP_HINTS[ftype] || null;
+      const isNozzle = kind === "nozzle";
+
+      const curEl = document.getElementById(isNozzle ? "m-nozzle-cur" : "m-bed-cur");
+      const targetEl = document.getElementById(isNozzle ? "m-nozzle-target" : "m-bed-target");
+      const badgeEl = document.getElementById(isNozzle ? "nozzle-badge" : "bed-badge");
+      const barEl = document.getElementById(isNozzle ? "nozzle-bar" : "bed-bar");
+      const subEl = document.getElementById(isNozzle ? "nozzle-sub" : "bed-sub");
+      if (!curEl || !badgeEl || !barEl || !subEl) return;
+
+      curEl.textContent = `${cur}°C`;
+      targetEl.textContent = target > 0 ? `/ 目标 ${target}°C` : "/ 未加热";
+
+      let minRec = 0, maxRec = 0;
+      if (isNozzle) {
+        minRec = Number(printer.filament_nozzle_min || 0) || (preset ? preset.nozzle[0] : 0);
+        maxRec = Number(printer.filament_nozzle_max || 0) || (preset ? preset.nozzle[1] : 0);
+      } else {
+        const bedRec = Number(printer.filament_bed_temp || 0);
+        if (bedRec > 0) {
+          minRec = Math.max(25, bedRec - 10);
+          maxRec = bedRec + 10;
+        } else if (preset) {
+          minRec = preset.bed[0];
+          maxRec = preset.bed[1];
+        }
+      }
+      const rangeText = ftype && minRec > 0 && maxRec > 0
+        ? `${ftype} 适温 ${minRec}–${maxRec}°`
+        : (minRec > 0 && maxRec > 0 ? `适温 ${minRec}–${maxRec}°` : "");
+
+      let badgeText = "常温安全";
+      let badgeCls = "";
+      let barPct = Math.min(100, Math.max(0, Math.round((cur / (isNozzle ? 260 : 100)) * 100)));
+      let barColor = "#64748b";
+      let subText = isNozzle ? "常温待机，可安全维护" : "常温待机，可安全取件";
+
+      if (target <= 0) {
+        if (cur >= 45) {
+          badgeText = "余温烫手";
+          badgeCls = "hot";
+          barColor = "#fb923c";
+          subText = isNozzle ? "喷嘴仍在降温，注意防烫" : "热床余温较高，待降温后再取件";
+        }
+      } else {
+        const diff = cur - target;
+        barPct = Math.min(100, Math.max(6, Math.round((cur / target) * 100)));
+        const outOfMaterialRange = minRec > 0 && maxRec > 0 && (target < minRec - 15 || target > maxRec + 15);
+        if (diff > 10 || (diff < -15 && cur > 60 && target > 0 && printer.gcode_state === "RUNNING" && Number(printer.layer_num || 0) > 0)) {
+          badgeText = "温度异常";
+          badgeCls = "danger";
+          barColor = "#ef4444";
+          subText = `偏离目标 ${diff > 0 ? "+" : ""}${diff}°${rangeText ? " · " + rangeText : ""}`;
+        } else if (diff < -5) {
+          badgeText = "升温中";
+          badgeCls = "heating";
+          barColor = "#f59e0b";
+          subText = `距目标差 ${Math.abs(diff)}°${rangeText ? " · " + rangeText : ""}`;
+        } else if (outOfMaterialRange) {
+          badgeText = "偏离适温";
+          badgeCls = "hot";
+          barColor = "#fb923c";
+          subText = `目标与 ${rangeText} 差异较大，请核对材料`;
+        } else {
+          badgeText = "恒温正常";
+          badgeCls = "ok";
+          barColor = "#00c46a";
+          subText = rangeText ? `${rangeText} · 温控稳定` : "已达设定温度 · 温控稳定";
+        }
+      }
+
+      badgeEl.textContent = badgeText;
+      badgeEl.className = "temp-badge" + (badgeCls ? " " + badgeCls : "");
+      barEl.style.width = `${barPct}%`;
+      barEl.style.background = barColor;
+      subEl.textContent = subText;
+    }
+
     async function pollStatus() {
       try {
         const res = await fetch("/api/status");
@@ -2179,13 +2447,36 @@
             `上次 AI：${statusLabel(m.last_result.status)} (${Math.round((m.last_result.confidence || 0) * 100)}%)`;
         }
 
-        const pct = Number(p.mc_percent || 0);
-        document.getElementById("progress-fill").style.width = `${Math.min(100, Math.max(0, pct))}%`;
-        document.getElementById("m-state").textContent = gcodeStateLabel(p.gcode_state);
-        document.getElementById("m-progress").textContent = `${pct}% (${p.layer_num || 0}/${p.total_layer_num || 0})`;
-        document.getElementById("m-nozzle").textContent = `${Math.round(p.nozzle_temper || 0)}° / ${Math.round(p.nozzle_target_temper || 0)}°`;
-        document.getElementById("m-bed").textContent = `${Math.round(p.bed_temper || 0)}° / ${Math.round(p.bed_target_temper || 0)}°`;
-        document.getElementById("m-remain").textContent = formatMins(p.mc_remaining_time);
+        const pct = Math.min(100, Math.max(0, Number(p.mc_percent || 0)));
+        const gState = String(p.gcode_state || "").toUpperCase();
+        const isActiveJob = gState === "RUNNING" || gState === "PREPARE" || gState === "PAUSE";
+        document.getElementById("progress-fill").style.width = `${isActiveJob || gState === "FINISH" ? pct : 0}%`;
+
+        const pctEl = document.getElementById("m-progress-pct");
+        const layersEl = document.getElementById("m-progress-layers");
+        const remainEl = document.getElementById("m-remain");
+        if (isActiveJob) {
+          pctEl.textContent = gState === "PAUSE" ? `已暂停 · ${pct}%` : `${pct}%`;
+          layersEl.textContent = p.total_layer_num > 0
+            ? `第 ${p.layer_num || 0} / ${p.total_layer_num} 层`
+            : (p.subtask_name || "准备中");
+          const remText = formatMins(p.mc_remaining_time);
+          const etaText = formatEtaClock(p.mc_remaining_time);
+          remainEl.textContent = remText !== "--"
+            ? `剩余 ${remText}${etaText ? " · " + etaText : ""}`
+            : "计算剩余时间…";
+        } else if (gState === "FINISH") {
+          pctEl.textContent = "100%";
+          layersEl.textContent = p.total_layer_num > 0 ? `共 ${p.total_layer_num} 层 · 已完成` : "打印已完成";
+          remainEl.textContent = "可等待降温后取件";
+        } else {
+          pctEl.textContent = gcodeStateLabel(p.gcode_state);
+          layersEl.textContent = p.subtask_name ? `上次任务：${p.subtask_name}` : "当前无打印任务";
+          remainEl.textContent = "";
+        }
+
+        renderTempCard("nozzle", p.nozzle_temper, p.nozzle_target_temper, p);
+        renderTempCard("bed", p.bed_temper, p.bed_target_temper, p);
         if (p.chamber_light === "on" || p.chamber_light === "off") {
           updateLightButtonUI(p.chamber_light === "on");
         }
@@ -2294,13 +2585,140 @@
       return String(s).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
     }
 
+    let _tempPoints = [];
+    function _fmtClock(tsSec) {
+      const d = new Date(tsSec * 1000);
+      return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+    }
+
+    function renderTempTrendChart(data) {
+      const host = document.getElementById("temp-trend-host");
+      const titleEl = document.getElementById("temp-trend-title");
+      const readoutEl = document.getElementById("temp-hover-readout");
+      if (!host) return;
+      const pts = (data && Array.isArray(data.points)) ? data.points : [];
+      _tempPoints = pts;
+      const taskName = (data && data.task_name) ? String(data.task_name).trim() : "";
+      if (titleEl) {
+        if (pts.length >= 2) {
+          const spanMin = Math.max(1, Math.round((pts[pts.length - 1].ts - pts[0].ts) / 60));
+          const spanLabel = spanMin >= 60 ? `${Math.floor(spanMin / 60)}h ${spanMin % 60}m` : `${spanMin}m`;
+          titleEl.textContent = taskName
+            ? `温度趋势 · ${taskName}（全程 ${spanLabel}）`
+            : `温度趋势 · 任务全程（已记录 ${spanLabel}）`;
+        } else {
+          titleEl.textContent = taskName ? `温度趋势 · ${taskName}` : "温度趋势 · 任务全程";
+        }
+      }
+      if (pts.length < 2) {
+        host.innerHTML = '<div class="hint" style="display:flex;align-items:center;justify-content:center;height:100%;">已开始记录温度，稍后自动绘制趋势曲线…</div>';
+        return;
+      }
+
+      const W = 600, H = 112, padL = 34, padR = 10, padT = 8, padB = 20;
+      const plotW = W - padL - padR;
+      const plotH = H - padT - padB;
+      const maxVal = Math.max(
+        100,
+        ...pts.map(p => Math.max(p.nozzle || 0, p.nozzle_target || 0, p.bed || 0, p.bed_target || 0))
+      );
+      const yMax = Math.ceil(maxVal / 20) * 20;
+      const t0 = pts[0].ts;
+      const tSpan = Math.max(1, pts[pts.length - 1].ts - t0);
+      const xOf = (ts) => padL + ((ts - t0) / tSpan) * plotW;
+      const yOf = (v) => padT + plotH - (Math.max(0, v) / yMax) * plotH;
+
+      const buildLine = (key) => pts.map((p, i) => `${i === 0 ? "M" : "L"}${xOf(p.ts).toFixed(1)},${yOf(p[key] || 0).toFixed(1)}`).join(" ");
+      const buildArea = (key) => {
+        const line = buildLine(key);
+        const lastX = xOf(pts[pts.length - 1].ts).toFixed(1);
+        const firstX = xOf(pts[0].ts).toFixed(1);
+        const baseY = (padT + plotH).toFixed(1);
+        return `${line} L${lastX},${baseY} L${firstX},${baseY} Z`;
+      };
+
+      const yTicks = [0, Math.round(yMax / 2), yMax];
+      const gridSvg = yTicks.map(v => {
+        const y = yOf(v).toFixed(1);
+        return `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="rgba(148,163,184,0.14)" stroke-width="1"/>
+                <text x="${padL - 5}" y="${Number(y) + 3}" fill="#8b949e" font-size="9.5" text-anchor="end">${v}°</text>`;
+      }).join("");
+
+      const midPt = pts[Math.floor(pts.length / 2)];
+      const timeLabels = `
+        <text x="${padL}" y="${H - 4}" fill="#8b949e" font-size="9.5" text-anchor="start">${_fmtClock(pts[0].ts)}</text>
+        <text x="${(padL + plotW / 2).toFixed(1)}" y="${H - 4}" fill="#8b949e" font-size="9.5" text-anchor="middle">${_fmtClock(midPt.ts)}</text>
+        <text x="${W - padR}" y="${H - 4}" fill="#8b949e" font-size="9.5" text-anchor="end">${_fmtClock(pts[pts.length - 1].ts)}</text>
+      `;
+
+      host.innerHTML = `
+        <svg id="temp-trend-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+          <defs>
+            <linearGradient id="g-nozzle" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#f97316" stop-opacity="0.24"/>
+              <stop offset="100%" stop-color="#f97316" stop-opacity="0.0"/>
+            </linearGradient>
+            <linearGradient id="g-bed" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.20"/>
+              <stop offset="100%" stop-color="#38bdf8" stop-opacity="0.0"/>
+            </linearGradient>
+          </defs>
+          ${gridSvg}
+          <path d="${buildArea("bed")}" fill="url(#g-bed)"/>
+          <path d="${buildArea("nozzle")}" fill="url(#g-nozzle)"/>
+          <path d="${buildLine("bed_target")}" fill="none" stroke="rgba(56,189,248,0.45)" stroke-width="1" stroke-dasharray="3,3"/>
+          <path d="${buildLine("nozzle_target")}" fill="none" stroke="rgba(249,115,22,0.45)" stroke-width="1" stroke-dasharray="3,3"/>
+          <path d="${buildLine("bed")}" fill="none" stroke="#38bdf8" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+          <path d="${buildLine("nozzle")}" fill="none" stroke="#f97316" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+          <line id="temp-crosshair" x1="0" y1="${padT}" x2="0" y2="${padT + plotH}" stroke="rgba(226,232,240,0.45)" stroke-width="1" style="display:none;"/>
+          ${timeLabels}
+        </svg>
+      `;
+
+      const svgEl = document.getElementById("temp-trend-svg");
+      const crossEl = document.getElementById("temp-crosshair");
+      if (svgEl && crossEl && readoutEl) {
+        svgEl.onmousemove = (ev) => {
+          const rect = svgEl.getBoundingClientRect();
+          const ratio = Math.min(1, Math.max(0, ((ev.clientX - rect.left) / rect.width * W - padL) / plotW));
+          const targetTs = t0 + ratio * tSpan;
+          let best = _tempPoints[0];
+          let bestDiff = Infinity;
+          for (const p of _tempPoints) {
+            const d = Math.abs(p.ts - targetTs);
+            if (d < bestDiff) { bestDiff = d; best = p; }
+          }
+          const cx = xOf(best.ts).toFixed(1);
+          crossEl.setAttribute("x1", cx);
+          crossEl.setAttribute("x2", cx);
+          crossEl.style.display = "block";
+          readoutEl.textContent = `${_fmtClock(best.ts)} · 喷嘴 ${Math.round(best.nozzle)}°/${Math.round(best.nozzle_target)}° · 热床 ${Math.round(best.bed)}°/${Math.round(best.bed_target)}°`;
+        };
+        svgEl.onmouseleave = () => {
+          crossEl.style.display = "none";
+          readoutEl.textContent = "";
+        };
+      }
+    }
+
+    async function loadTempHistory() {
+      try {
+        const res = await fetch("/api/temp-history");
+        if (!res.ok) return;
+        const data = await res.json();
+        renderTempTrendChart(data);
+      } catch (e) {}
+    }
+
     (async () => {
       await loadPresetsAndConfig();
       await pollStatus();
       await loadHistory();
+      await loadTempHistory();
       setInterval(pollStatus, 2500);
       setInterval(pollRemoteStatus, 4000);
       setInterval(loadHistory, 12000);
+      setInterval(loadTempHistory, 8000);
     })();
   </script>
 </body>

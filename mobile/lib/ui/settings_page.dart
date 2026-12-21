@@ -1223,9 +1223,10 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
           const SizedBox(height: 14),
 
-          // 4. Remote Access (Away from home via Desktop Tunnel)
-          _SectionCard(
-            title: '4. 远程访问',
+          // 4. Remote Access (only needed for LAN Developer Mode)
+          if (_connectionMode == 'lan') ...[
+            _SectionCard(
+              title: '4. 远程访问',
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -1309,9 +1310,11 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
           const SizedBox(height: 14),
 
+          ],
+
           // 5. Mobile guard & Config migration
           _SectionCard(
-            title: '5. 守护与同步',
+            title: _connectionMode == 'lan' ? '5. 守护与同步' : '4. 守护与同步',
             child: Column(
               children: [
                 if (Platform.isAndroid)
@@ -1385,7 +1388,7 @@ class _SettingsPageState extends State<SettingsPage> {
           badgeColor: AppColors.blue,
           items: const [
             (true, '局域网监控（实时画面 + AI 告警）'),
-            (true, '离家监控（需桌面端开启远程隧道）'),
+            (true, '离家监控（通过远程隧道）'),
             (true, '炒面自动中断（需开开发者模式）'),
             (false, '官方 Bambu Handy 远程控制'),
             (true, '无账号风险（本地离线）'),
@@ -1399,7 +1402,7 @@ class _SettingsPageState extends State<SettingsPage> {
           badgeColor: AppColors.accent,
           items: const [
             (true, '局域网监控（实时画面 + AI 告警）'),
-            (true, '离家监控（需桌面端开启远程隧道）'),
+            (true, '离家监控（直接用官方 App）'),
             (true, '炒面自动中断（免开开发者模式）'),
             (true, '官方 Bambu Handy 远程控制'),
             (false, '存在账号风险（非官方接口）'),

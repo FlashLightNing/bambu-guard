@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import deque
 import json
 import logging
 import ssl
@@ -49,6 +50,11 @@ class BambuMQTTClient:
         self._cloud_auth_expired: bool = False
         self._last_error: str = ""
         self._last_update_ts: float = 0.0
+        self._last_temp_sample_ts: float = 0.0
+        self._temp_history: deque[dict[str, Any]] = deque(maxlen=4000)
+        self._temp_task_name: str = ""
+        self._temp_started_ts: int = 0
+        self._prev_gcode_state: str = ""
         self._seq_id: int = 1
         self._state: dict[str, Any] = {
             "gcode_state": "UNKNOWN",
@@ -62,6 +68,10 @@ class BambuMQTTClient:
             "bed_target_temper": 0.0,
             "subtask_name": "",
             "chamber_light": "unknown",
+            "filament_type": "",
+            "filament_nozzle_min": 0,
+            "filament_nozzle_max": 0,
+            "filament_bed_temp": 0,
             "print_error": 0,
             "hms": [],
             "active_errors": [],
@@ -215,6 +225,9 @@ class BambuMQTTClient:
                 for item in lights:
                     if isinstance(item, dict) and item.get("node") == "chamber_light":
                         self._state["chamber_light"] = item.get("mode", "unknown")
+            filament = self._extract_filament_info(p)
+            if filament is not None:
+                self._state.update(filament)
             error_updated = False
             if "print_error" in p and p["print_error"] is not None:
                 try:
@@ -230,6 +243,83 @@ class BambuMQTTClient:
                     self._state.get("print_error", 0),
                     self._state.get("hms", []),
                 )
+            now_ts = self._last_update_ts
+            cur_state = str(self._state.get("gcode_state") or "").upper()
+            cur_task = str(self._state.get("subtask_name") or "").strip()
+            was_active = self._prev_gcode_state in ("RUNNING", "PREPARE", "PAUSE")
+            is_active = cur_state in ("RUNNING", "PREPARE")
+            if is_active and (
+                not was_active
+                or (cur_task and self._temp_task_name and cur_task != self._temp_task_name)
+            ):
+                self._temp_history.clear()
+                self._temp_started_ts = int(now_ts)
+                self._temp_task_name = cur_task
+                self._last_temp_sample_ts = 0.0
+            elif cur_task and not self._temp_task_name and is_active:
+                self._temp_task_name = cur_task
+            if cur_state:
+                self._prev_gcode_state = cur_state
+
+            if (now_ts - self._last_temp_sample_ts) >= 10.0 or not self._temp_history:
+                self._last_temp_sample_ts = now_ts
+                if not self._temp_started_ts:
+                    self._temp_started_ts = int(now_ts)
+                self._temp_history.append(
+                    {
+                        "ts": int(now_ts),
+                        "nozzle": round(float(self._state.get("nozzle_temper") or 0.0), 1),
+                        "nozzle_target": round(float(self._state.get("nozzle_target_temper") or 0.0), 1),
+                        "bed": round(float(self._state.get("bed_temper") or 0.0), 1),
+                        "bed_target": round(float(self._state.get("bed_target_temper") or 0.0), 1),
+                    }
+                )
+
+    @staticmethod
+    def _parse_int(val: Any) -> int:
+        try:
+            return int(float(val))
+        except Exception:
+            return 0
+
+    @classmethod
+    def _extract_filament_info(cls, p: dict[str, Any]) -> Optional[dict[str, Any]]:
+        tray: Optional[dict[str, Any]] = None
+        ams_obj = p.get("ams")
+        if isinstance(ams_obj, dict):
+            tray_now_raw = ams_obj.get("tray_now")
+            tray_now = cls._parse_int(tray_now_raw) if tray_now_raw not in (None, "") else -1
+            if 0 <= tray_now < 16:
+                ams_units = ams_obj.get("ams")
+                if isinstance(ams_units, list):
+                    unit_idx = tray_now // 4
+                    slot_idx = tray_now % 4
+                    for unit in ams_units:
+                        if not isinstance(unit, dict):
+                            continue
+                        if cls._parse_int(unit.get("id")) != unit_idx:
+                            continue
+                        trays = unit.get("tray")
+                        if isinstance(trays, list):
+                            for t in trays:
+                                if isinstance(t, dict) and cls._parse_int(t.get("id")) == slot_idx:
+                                    tray = t
+                                    break
+                        if tray is not None:
+                            break
+        if tray is None and isinstance(p.get("vt_tray"), dict):
+            tray = p["vt_tray"]
+        if not isinstance(tray, dict):
+            return None
+        ftype = str(tray.get("tray_type") or "").strip()
+        if not ftype:
+            return None
+        return {
+            "filament_type": ftype,
+            "filament_nozzle_min": cls._parse_int(tray.get("nozzle_temp_min")),
+            "filament_nozzle_max": cls._parse_int(tray.get("nozzle_temp_max")),
+            "filament_bed_temp": cls._parse_int(tray.get("bed_temp")),
+        }
 
     def _publish(self, payload: dict[str, Any]) -> tuple[bool, str]:
         with self._lock:
@@ -287,6 +377,24 @@ class BambuMQTTClient:
     def is_printing(self) -> bool:
         with self._lock:
             return str(self._state.get("gcode_state", "")).upper() in ("RUNNING", "PREPARE")
+
+    def temp_history(self, max_points: int = 240) -> dict[str, Any]:
+        with self._lock:
+            raw = list(self._temp_history)
+            task_name = self._temp_task_name
+            started_ts = self._temp_started_ts
+        if len(raw) > max_points and max_points >= 2:
+            step = (len(raw) - 1) / (max_points - 1)
+            sampled = [raw[int(round(i * step))] for i in range(max_points - 1)]
+            sampled.append(raw[-1])
+        else:
+            sampled = raw
+        return {
+            "task_name": task_name,
+            "started_ts": started_ts,
+            "total_samples": len(raw),
+            "points": sampled,
+        }
 
     def status(self) -> dict[str, Any]:
         with self._lock:

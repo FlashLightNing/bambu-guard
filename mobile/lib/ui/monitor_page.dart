@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../models/printer_status.dart';
 import '../services/app_controller.dart';
 import 'guard_overlay_page.dart';
 import 'theme.dart';
@@ -738,181 +739,145 @@ class _MonitorPageState extends State<MonitorPage> {
                         ],
                       ),
                     ),
-                    // Progress bar
-                    LinearProgressIndicator(
-                      value: (printer.mcPercent.clamp(0, 100)) / 100.0,
-                      minHeight: 4,
-                      backgroundColor: AppColors.surface2,
-                      valueColor: const AlwaysStoppedAnimation<Color>(
-                        AppColors.accent,
-                      ),
-                    ),
+                    // Rounded progress section (progress + layers + remaining ETA)
+                    _buildProgressSection(printer),
                     // Task name & quick controls
                     Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          if (printer.subtaskName.isNotEmpty) ...[
+                      padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
+                      child: SizedBox(
+                        width: double.infinity,
+                        child: Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 10,
+                          runSpacing: 10,
+                          children: [
+                            // Left group: compact icon-only utility tools
                             Row(
+                              mainAxisSize: MainAxisSize.min,
                               children: [
-                                const Icon(
-                                  Icons.layers_outlined,
-                                  size: 15,
-                                  color: AppColors.muted,
+                                _iconToolBtn(
+                                  tooltip: printer.chamberLight == 'on'
+                                      ? '关闭箱体灯'
+                                      : '打开箱体灯',
+                                  icon: printer.chamberLight == 'on'
+                                      ? Icons.lightbulb
+                                      : Icons.lightbulb_outline,
+                                  active: printer.chamberLight == 'on',
+                                  activeColor: AppColors.warn,
+                                  onTap: () async {
+                                    final nextOn =
+                                        printer.chamberLight != 'on';
+                                    final (_, msg) = await ctrl.sendControl(
+                                      nextOn ? 'light_on' : 'light_off',
+                                    );
+                                    _toast(msg);
+                                  },
                                 ),
                                 const SizedBox(width: 6),
-                                Expanded(
-                                  child: Text(
-                                    printer.subtaskName,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontSize: 13,
-                                      color: AppColors.muted,
-                                    ),
-                                  ),
+                                _iconToolBtn(
+                                  tooltip: '抓拍保存',
+                                  icon: Icons.camera_alt_outlined,
+                                  onTap: () async {
+                                    final (_, msg) =
+                                        await ctrl.shareLatestSnapshot();
+                                    _toast(msg);
+                                  },
+                                ),
+                                const SizedBox(width: 6),
+                                _iconToolBtn(
+                                  tooltip: '重连画面',
+                                  icon: Icons.refresh,
+                                  onTap: () async {
+                                    await ctrl.reconnectCamera();
+                                    _toast('已重新建立摄像头连接');
+                                  },
+                                ),
+                                const SizedBox(width: 6),
+                                _iconToolBtn(
+                                  tooltip: '存储与清理设置',
+                                  icon: Icons.settings_outlined,
+                                  onTap: _openStorageModal,
                                 ),
                               ],
                             ),
-                            const SizedBox(height: 10),
-                          ],
-                          // Left: AI Inspect + compact icon tools | Right: Print controls (Pause / Resume / Stop)
-                          SizedBox(
-                            width: double.infinity,
-                            child: Wrap(
-                              alignment: WrapAlignment.spaceBetween,
+                            // Right group: AI detect placed left of Pause / Resume / Stop
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
                               crossAxisAlignment: WrapCrossAlignment.center,
-                              spacing: 10,
-                              runSpacing: 10,
                               children: [
-                              // Left group: AI detect + icon-only utility tools
-                              Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  FilledButton.icon(
-                                    onPressed: ctrl.isChecking
-                                        ? null
-                                        : () async {
-                                            final (ok, msg, _) =
-                                                await ctrl.inspectNow(
-                                              trigger: 'manual',
-                                            );
-                                            _toast(ok ? '检测完成：$msg' : msg);
-                                          },
-                                    icon: ctrl.isChecking
-                                        ? const SizedBox(
-                                            width: 15,
-                                            height: 15,
-                                            child: CircularProgressIndicator(
-                                              strokeWidth: 2,
-                                              color: Colors.black,
-                                            ),
-                                          )
-                                        : const Icon(
-                                            Icons.auto_awesome,
-                                            size: 17,
+                                FilledButton.icon(
+                                  onPressed: ctrl.isChecking
+                                      ? null
+                                      : () async {
+                                          final (ok, msg, _) =
+                                              await ctrl.inspectNow(
+                                            trigger: 'manual',
+                                          );
+                                          _toast(ok ? '检测完成：$msg' : msg);
+                                        },
+                                  icon: ctrl.isChecking
+                                      ? const SizedBox(
+                                          width: 15,
+                                          height: 15,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            color: Colors.black,
                                           ),
-                                    label: Text(
-                                      ctrl.isChecking ? '检测中...' : '立即 AI 检测',
-                                    ),
+                                        )
+                                      : const Icon(
+                                          Icons.auto_awesome,
+                                          size: 17,
+                                        ),
+                                  label: Text(
+                                    ctrl.isChecking ? '检测中...' : '立即 AI 检测',
                                   ),
-                                  const SizedBox(width: 8),
-                                  _iconToolBtn(
-                                    tooltip: printer.chamberLight == 'on'
-                                        ? '关闭箱体灯'
-                                        : '打开箱体灯',
-                                    icon: printer.chamberLight == 'on'
-                                        ? Icons.lightbulb
-                                        : Icons.lightbulb_outline,
-                                    active: printer.chamberLight == 'on',
-                                    activeColor: AppColors.warn,
-                                    onTap: () async {
-                                      final nextOn =
-                                          printer.chamberLight != 'on';
-                                      final (_, msg) = await ctrl.sendControl(
-                                        nextOn ? 'light_on' : 'light_off',
-                                      );
-                                      _toast(msg);
-                                    },
-                                  ),
-                                  const SizedBox(width: 6),
-                                  _iconToolBtn(
-                                    tooltip: '抓拍保存',
-                                    icon: Icons.camera_alt_outlined,
-                                    onTap: () async {
-                                      final (_, msg) =
-                                          await ctrl.shareLatestSnapshot();
-                                      _toast(msg);
-                                    },
-                                  ),
-                                  const SizedBox(width: 6),
-                                  _iconToolBtn(
-                                    tooltip: '重连画面',
-                                    icon: Icons.refresh,
-                                    onTap: () async {
-                                      await ctrl.reconnectCamera();
-                                      _toast('已重新建立摄像头连接');
-                                    },
-                                  ),
-                                  const SizedBox(width: 6),
-                                  _iconToolBtn(
-                                    tooltip: '存储与清理设置',
-                                    icon: Icons.settings_outlined,
-                                    onTap: _openStorageModal,
-                                  ),
-                                ],
-                              ),
-                              // Right group: Printer motion controls (only shown when actively printing or paused)
-                              if (printer.connected &&
-                                  (printer.gcodeState.toUpperCase() == 'RUNNING' ||
-                                      printer.gcodeState.toUpperCase() == 'PREPARE' ||
-                                      printer.gcodeState.toUpperCase() == 'PAUSE'))
-                                Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    if (printer.gcodeState.toUpperCase() ==
+                                ),
+                                if (printer.connected &&
+                                    (printer.gcodeState.toUpperCase() ==
                                             'RUNNING' ||
                                         printer.gcodeState.toUpperCase() ==
-                                            'PREPARE') ...[
-                                      _smallActionBtn(
-                                        icon: Icons.pause,
-                                        label: '暂停',
-                                        color: AppColors.warn,
-                                        onTap: () async {
-                                          final (_, msg) =
-                                              await ctrl.sendControl('pause');
-                                          _toast(msg);
-                                        },
-                                      ),
-                                      const SizedBox(width: 6),
-                                    ],
-                                    if (printer.gcodeState.toUpperCase() ==
-                                        'PAUSE') ...[
-                                      _smallActionBtn(
-                                        icon: Icons.play_arrow,
-                                        label: '继续',
-                                        color: AppColors.text,
-                                        onTap: () async {
-                                          final (_, msg) =
-                                              await ctrl.sendControl('resume');
-                                          _toast(msg);
-                                        },
-                                      ),
-                                      const SizedBox(width: 6),
-                                    ],
+                                            'PREPARE' ||
+                                        printer.gcodeState.toUpperCase() ==
+                                            'PAUSE')) ...[
+                                  if (printer.gcodeState.toUpperCase() ==
+                                          'RUNNING' ||
+                                      printer.gcodeState.toUpperCase() ==
+                                          'PREPARE')
                                     _smallActionBtn(
-                                      icon: Icons.stop,
-                                      label: '停止',
-                                      color: AppColors.danger,
-                                      onTap: _confirmStop,
+                                      icon: Icons.pause,
+                                      label: '暂停',
+                                      color: AppColors.warn,
+                                      onTap: () async {
+                                        final (_, msg) =
+                                            await ctrl.sendControl('pause');
+                                        _toast(msg);
+                                      },
                                     ),
-                                  ],
-                                ),
-                            ],
-                          ),
-                          ),
-                        ],
+                                  if (printer.gcodeState.toUpperCase() ==
+                                      'PAUSE')
+                                    _smallActionBtn(
+                                      icon: Icons.play_arrow,
+                                      label: '继续',
+                                      color: AppColors.text,
+                                      onTap: () async {
+                                        final (_, msg) =
+                                            await ctrl.sendControl('resume');
+                                        _toast(msg);
+                                      },
+                                    ),
+                                  _smallActionBtn(
+                                    icon: Icons.stop,
+                                    label: '停止',
+                                    color: AppColors.danger,
+                                    onTap: _confirmStop,
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ],
@@ -920,35 +885,27 @@ class _MonitorPageState extends State<MonitorPage> {
               ),
               const SizedBox(height: 12),
 
-              // Telemetry grid
-              GridView.count(
-                crossAxisCount: 2,
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                crossAxisSpacing: 10,
-                mainAxisSpacing: 10,
-                childAspectRatio: 2.35,
+              // Two rich temperature cards (Nozzle & Bed with material guidance)
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _metricCard('打印状态', printer.stateLabel),
-                  _metricCard(
-                    '进度 / 层数',
-                    '${printer.mcPercent}% · ${printer.layerNum}/${printer.totalLayerNum}',
+                  Expanded(
+                    child: _tempSensorCard(
+                      isNozzle: true,
+                      printer: printer,
+                    ),
                   ),
-                  _metricCard(
-                    '喷嘴温度',
-                    '${printer.nozzleTemper.toStringAsFixed(1)}° / ${printer.nozzleTargetTemper.toStringAsFixed(0)}°C',
-                  ),
-                  _metricCard(
-                    '热床温度',
-                    '${printer.bedTemper.toStringAsFixed(1)}° / ${printer.bedTargetTemper.toStringAsFixed(0)}°C',
-                  ),
-                  _metricCard('剩余时间', printer.remainingTimeLabel),
-                  _metricCard(
-                    '连续异常计数',
-                    '${ctrl.consecutiveFailures} / ${cfg.ai.consecutiveFailuresToTrigger} 次',
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _tempSensorCard(
+                      isNozzle: false,
+                      printer: printer,
+                    ),
                   ),
                 ],
               ),
+              const SizedBox(height: 10),
+              _tempTrendCard(ctrl),
               const SizedBox(height: 14),
 
               // Recent inspections preview
@@ -1159,7 +1116,198 @@ class _MonitorPageState extends State<MonitorPage> {
     );
   }
 
-  Widget _metricCard(String label, String value) {
+  static const Map<String, ({int nMin, int nMax, int bMin, int bMax})>
+      _materialTempHints = {
+    'PLA': (nMin: 190, nMax: 230, bMin: 55, bMax: 65),
+    'PLA-CF': (nMin: 210, nMax: 240, bMin: 55, bMax: 65),
+    'PETG': (nMin: 230, nMax: 260, bMin: 70, bMax: 80),
+    'PETG-HF': (nMin: 230, nMax: 260, bMin: 70, bMax: 80),
+    'ABS': (nMin: 240, nMax: 270, bMin: 90, bMax: 100),
+    'ASA': (nMin: 240, nMax: 270, bMin: 90, bMax: 100),
+    'TPU': (nMin: 210, nMax: 240, bMin: 35, bMax: 50),
+    'PA': (nMin: 260, nMax: 290, bMin: 80, bMax: 100),
+  };
+
+  Widget _buildProgressSection(PrinterStatus printer) {
+    final gState = printer.gcodeState.toUpperCase();
+    final isActive =
+        gState == 'RUNNING' || gState == 'PREPARE' || gState == 'PAUSE';
+    final pct = (isActive || gState == 'FINISH')
+        ? printer.mcPercent.clamp(0, 100)
+        : 0;
+
+    String leftMain;
+    String leftSub;
+    String rightText = '';
+    if (isActive) {
+      leftMain = gState == 'PAUSE' ? '已暂停 · $pct%' : '$pct%';
+      leftSub = printer.totalLayerNum > 0
+          ? '第 ${printer.layerNum}/${printer.totalLayerNum} 层'
+          : (printer.subtaskName.isNotEmpty ? printer.subtaskName : '准备中');
+      if (printer.mcRemainingTime > 0) {
+        final eta =
+            DateTime.now().add(Duration(minutes: printer.mcRemainingTime));
+        final hh = eta.hour.toString().padLeft(2, '0');
+        final mm = eta.minute.toString().padLeft(2, '0');
+        rightText = '剩余 ${printer.remainingTimeLabel} · 预计 $hh:$mm';
+      } else {
+        rightText = '计算剩余时间…';
+      }
+    } else if (gState == 'FINISH') {
+      leftMain = '100%';
+      leftSub = printer.totalLayerNum > 0
+          ? '共 ${printer.totalLayerNum} 层 · 已完成'
+          : '打印已完成';
+      rightText = '待降温后取件';
+    } else {
+      leftMain = printer.stateLabel;
+      leftSub = printer.subtaskName.isNotEmpty
+          ? '上次：${printer.subtaskName}'
+          : '当前无打印任务';
+    }
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text(
+                leftMain,
+                style: const TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  leftSub,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 12, color: AppColors.muted),
+                ),
+              ),
+              if (rightText.isNotEmpty) ...[
+                const SizedBox(width: 8),
+                Text(
+                  rightText,
+                  style: const TextStyle(fontSize: 11.5, color: AppColors.muted),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 7),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(999),
+            child: Container(
+              height: 8,
+              width: double.infinity,
+              color: Colors.white.withValues(alpha: 0.08),
+              alignment: Alignment.centerLeft,
+              child: FractionallySizedBox(
+                widthFactor: pct / 100.0,
+                child: Container(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(999),
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFF00B862), Color(0xFF22E58B)],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _tempSensorCard({
+    required bool isNozzle,
+    required PrinterStatus printer,
+  }) {
+    final cur =
+        (isNozzle ? printer.nozzleTemper : printer.bedTemper).round();
+    final target =
+        (isNozzle ? printer.nozzleTargetTemper : printer.bedTargetTemper)
+            .round();
+    final ftype = printer.filamentType.toUpperCase().trim();
+    final preset = _materialTempHints[ftype];
+
+    int minRec = 0;
+    int maxRec = 0;
+    if (isNozzle) {
+      minRec = printer.filamentNozzleMin > 0
+          ? printer.filamentNozzleMin
+          : (preset?.nMin ?? 0);
+      maxRec = printer.filamentNozzleMax > 0
+          ? printer.filamentNozzleMax
+          : (preset?.nMax ?? 0);
+    } else {
+      if (printer.filamentBedTemp > 0) {
+        minRec = (printer.filamentBedTemp - 10).clamp(25, 120);
+        maxRec = printer.filamentBedTemp + 10;
+      } else if (preset != null) {
+        minRec = preset.bMin;
+        maxRec = preset.bMax;
+      }
+    }
+
+    final rangeText = (minRec > 0 && maxRec > 0)
+        ? '${ftype.isNotEmpty ? '$ftype ' : ''}适温 $minRec–$maxRec°'
+        : '';
+
+    String badgeText = '常温安全';
+    Color badgeColor = const Color(0xFF94A3B8);
+    double barRatio =
+        (cur / (isNozzle ? 260.0 : 100.0)).clamp(0.0, 1.0);
+    Color barColor = const Color(0xFF64748B);
+    String subText = isNozzle ? '常温待机，可安全维护' : '常温待机，可安全取件';
+
+    if (target <= 0) {
+      if (cur >= 45) {
+        badgeText = '余温烫手';
+        badgeColor = const Color(0xFFFB923C);
+        barColor = const Color(0xFFFB923C);
+        subText = isNozzle ? '喷嘴仍在降温，注意防烫' : '热床余温较高，待降温取件';
+      }
+    } else {
+      final diff = cur - target;
+      barRatio = (cur / target).clamp(0.06, 1.0);
+      final outOfRange = minRec > 0 &&
+          maxRec > 0 &&
+          (target < minRec - 15 || target > maxRec + 15);
+      if (diff > 10 ||
+          (diff < -15 &&
+              cur > 60 &&
+              printer.gcodeState.toUpperCase() == 'RUNNING' &&
+              printer.layerNum > 0)) {
+        badgeText = '温度异常';
+        badgeColor = AppColors.danger;
+        barColor = AppColors.danger;
+        subText =
+            '偏离目标 ${diff > 0 ? '+' : ''}$diff°${rangeText.isNotEmpty ? ' · $rangeText' : ''}';
+      } else if (diff < -5) {
+        badgeText = '升温中';
+        badgeColor = AppColors.warn;
+        barColor = AppColors.warn;
+        subText =
+            '距目标差 ${diff.abs()}°${rangeText.isNotEmpty ? ' · $rangeText' : ''}';
+      } else if (outOfRange) {
+        badgeText = '偏离适温';
+        badgeColor = const Color(0xFFFB923C);
+        barColor = const Color(0xFFFB923C);
+        subText = '与 $rangeText 差异较大';
+      } else {
+        badgeText = '恒温正常';
+        badgeColor = AppColors.accent;
+        barColor = AppColors.accent;
+        subText = rangeText.isNotEmpty ? '$rangeText · 稳定' : '已达设定温度 · 稳定';
+      }
+    }
+
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
@@ -1169,25 +1317,327 @@ class _MonitorPageState extends State<MonitorPage> {
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Text(
-            label,
-            style: const TextStyle(fontSize: 11, color: AppColors.muted),
+          Row(
+            children: [
+              Text(
+                isNozzle ? '喷嘴温度' : '热床温度',
+                style: const TextStyle(fontSize: 11.5, color: AppColors.muted),
+              ),
+              const Spacer(),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                decoration: BoxDecoration(
+                  color: badgeColor.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  badgeText,
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w600,
+                    color: badgeColor,
+                  ),
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: 6),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: [
+              Text(
+                '$cur°C',
+                style: const TextStyle(
+                  fontSize: 19,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(width: 5),
+              Expanded(
+                child: Text(
+                  target > 0 ? '/ $target°' : '/ 未加热',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 11.5, color: AppColors.muted),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 7),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(999),
+            child: Container(
+              height: 4,
+              width: double.infinity,
+              color: Colors.white.withValues(alpha: 0.08),
+              alignment: Alignment.centerLeft,
+              child: FractionallySizedBox(
+                widthFactor: barRatio,
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: barColor,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 6),
           Text(
-            value,
+            subText,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w700,
-              color: AppColors.text,
-            ),
+            style: const TextStyle(fontSize: 11, color: AppColors.muted),
           ),
         ],
       ),
     );
   }
+
+  String _fmtClockMs(int tsMs) {
+    final dt = DateTime.fromMillisecondsSinceEpoch(tsMs);
+    final hh = dt.hour.toString().padLeft(2, '0');
+    final mm = dt.minute.toString().padLeft(2, '0');
+    return '$hh:$mm';
+  }
+
+  Widget _tempTrendCard(AppController ctrl) {
+    final pts = ctrl.tempHistory;
+    final taskName = ctrl.tempTaskName;
+    String title = taskName.isNotEmpty ? '温度趋势 · $taskName' : '温度趋势 · 任务全程';
+    if (pts.length >= 2) {
+      final spanMin =
+          ((pts.last.tsMs - pts.first.tsMs) / 60000).round().clamp(1, 9999);
+      final spanLabel = spanMin >= 60
+          ? '${spanMin ~/ 60}h ${spanMin % 60}m'
+          : '${spanMin}m';
+      title = taskName.isNotEmpty
+          ? '温度趋势 · $taskName（$spanLabel）'
+          : '温度趋势 · 任务全程（$spanLabel）';
+    }
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 11.5, color: AppColors.muted),
+                ),
+              ),
+              const SizedBox(width: 8),
+              _legendDot(const Color(0xFFF97316), '喷嘴'),
+              const SizedBox(width: 8),
+              _legendDot(const Color(0xFF38BDF8), '热床'),
+            ],
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            height: 96,
+            width: double.infinity,
+            child: pts.length < 2
+                ? const Center(
+                    child: Text(
+                      '已开始记录任务温度，稍后自动绘制曲线…',
+                      style: TextStyle(fontSize: 11.5, color: AppColors.muted),
+                    ),
+                  )
+                : CustomPaint(
+                    painter: _TempTrendPainter(points: pts),
+                  ),
+          ),
+          if (pts.length >= 2) ...[
+            const SizedBox(height: 4),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  _fmtClockMs(pts.first.tsMs),
+                  style: const TextStyle(fontSize: 10, color: AppColors.muted),
+                ),
+                Text(
+                  _fmtClockMs(pts[pts.length ~/ 2].tsMs),
+                  style: const TextStyle(fontSize: 10, color: AppColors.muted),
+                ),
+                Text(
+                  _fmtClockMs(pts.last.tsMs),
+                  style: const TextStyle(fontSize: 10, color: AppColors.muted),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _legendDot(Color color, String label) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 7,
+          height: 7,
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+        ),
+        const SizedBox(width: 4),
+        Text(
+          label,
+          style: const TextStyle(fontSize: 11, color: AppColors.muted),
+        ),
+      ],
+    );
+  }
+}
+
+class _TempTrendPainter extends CustomPainter {
+  _TempTrendPainter({required this.points});
+
+  final List<TempSample> points;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (points.length < 2) return;
+    // Downsample to at most 180 points for smooth painting
+    final List<TempSample> pts;
+    if (points.length > 180) {
+      final step = (points.length - 1) / 179.0;
+      pts = [
+        for (var i = 0; i < 179; i++) points[(i * step).round()],
+        points.last,
+      ];
+    } else {
+      pts = points;
+    }
+
+    const padL = 28.0;
+    const padR = 4.0;
+    const padT = 6.0;
+    const padB = 4.0;
+    final plotW = size.width - padL - padR;
+    final plotH = size.height - padT - padB;
+    if (plotW <= 10 || plotH <= 10) return;
+
+    double maxVal = 100.0;
+    for (final p in pts) {
+      if (p.nozzle > maxVal) maxVal = p.nozzle;
+      if (p.nozzleTarget > maxVal) maxVal = p.nozzleTarget;
+      if (p.bed > maxVal) maxVal = p.bed;
+      if (p.bedTarget > maxVal) maxVal = p.bedTarget;
+    }
+    final yMax = ((maxVal / 20.0).ceil() * 20).toDouble();
+    final t0 = pts.first.tsMs;
+    final tSpan = (pts.last.tsMs - t0).clamp(1, 1 << 30);
+
+    double xOf(int ts) => padL + ((ts - t0) / tSpan) * plotW;
+    double yOf(double v) =>
+        padT + plotH - (v.clamp(0.0, yMax) / yMax) * plotH;
+
+    final gridPaint = Paint()
+      ..color = const Color(0xFF94A3B8).withValues(alpha: 0.16)
+      ..strokeWidth = 1;
+    for (final v in [0.0, yMax / 2, yMax]) {
+      final y = yOf(v);
+      canvas.drawLine(Offset(padL, y), Offset(size.width - padR, y), gridPaint);
+      final tp = TextPainter(
+        text: TextSpan(
+          text: '${v.round()}°',
+          style: const TextStyle(fontSize: 9.5, color: Color(0xFF8B949E)),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      tp.paint(canvas, Offset(padL - tp.width - 4, y - tp.height / 2));
+    }
+
+    void drawSeries(
+      double Function(TempSample) selector,
+      Color color, {
+      double strokeWidth = 1.8,
+      bool fill = false,
+      bool dashed = false,
+    }) {
+      final path = Path();
+      for (var i = 0; i < pts.length; i++) {
+        final x = xOf(pts[i].tsMs);
+        final y = yOf(selector(pts[i]));
+        if (i == 0) {
+          path.moveTo(x, y);
+        } else {
+          path.lineTo(x, y);
+        }
+      }
+      if (fill) {
+        final area = Path.from(path)
+          ..lineTo(xOf(pts.last.tsMs), padT + plotH)
+          ..lineTo(xOf(pts.first.tsMs), padT + plotH)
+          ..close();
+        final fillPaint = Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              color.withValues(alpha: 0.22),
+              color.withValues(alpha: 0.0),
+            ],
+          ).createShader(Rect.fromLTWH(padL, padT, plotW, plotH));
+        canvas.drawPath(area, fillPaint);
+      }
+
+      final linePaint = Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = strokeWidth
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round;
+
+      if (!dashed) {
+        canvas.drawPath(path, linePaint);
+      } else {
+        for (final metric in path.computeMetrics()) {
+          double dist = 0;
+          while (dist < metric.length) {
+            final next = (dist + 4.0).clamp(0.0, metric.length);
+            canvas.drawPath(metric.extractPath(dist, next), linePaint);
+            dist += 8.0;
+          }
+        }
+      }
+    }
+
+    drawSeries(
+      (p) => p.bedTarget,
+      const Color(0xFF38BDF8).withValues(alpha: 0.45),
+      strokeWidth: 1.0,
+      dashed: true,
+    );
+    drawSeries(
+      (p) => p.nozzleTarget,
+      const Color(0xFFF97316).withValues(alpha: 0.45),
+      strokeWidth: 1.0,
+      dashed: true,
+    );
+    drawSeries((p) => p.bed, const Color(0xFF38BDF8), fill: true);
+    drawSeries((p) => p.nozzle, const Color(0xFFF97316), fill: true);
+  }
+
+  @override
+  bool shouldRepaint(covariant _TempTrendPainter oldDelegate) =>
+      oldDelegate.points.length != points.length ||
+      (points.isNotEmpty &&
+          oldDelegate.points.isNotEmpty &&
+          oldDelegate.points.last.tsMs != points.last.tsMs);
 }

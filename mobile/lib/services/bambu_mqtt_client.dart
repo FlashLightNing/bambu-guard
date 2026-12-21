@@ -243,6 +243,21 @@ class BambuMqttClient {
         }
       }
 
+      String? filamentType;
+      int? filamentNozzleMin;
+      int? filamentNozzleMax;
+      int? filamentBedTemp;
+      final tray = _extractActiveTray(p);
+      if (tray != null) {
+        final ftype = (tray['tray_type'] ?? '').toString().trim();
+        if (ftype.isNotEmpty) {
+          filamentType = ftype;
+          filamentNozzleMin = _parseIntVal(tray['nozzle_temp_min']);
+          filamentNozzleMax = _parseIntVal(tray['nozzle_temp_max']);
+          filamentBedTemp = _parseIntVal(tray['bed_temp']);
+        }
+      }
+
       var errorsChanged = false;
       if (p.containsKey('print_error') && p['print_error'] != null) {
         _lastPrintError = (p['print_error'] as num?)?.toInt() ?? 0;
@@ -270,6 +285,10 @@ class BambuMqttClient {
           bedTargetTemper: (p['bed_target_temper'] as num?)?.toDouble(),
           subtaskName: p['subtask_name']?.toString(),
           chamberLight: chamberLight,
+          filamentType: filamentType,
+          filamentNozzleMin: filamentNozzleMin,
+          filamentNozzleMax: filamentNozzleMax,
+          filamentBedTemp: filamentBedTemp,
           printError: errorsChanged ? _lastPrintError : null,
           activeErrors: errorsChanged
               ? parsePrinterErrors(_lastPrintError, _lastHmsList)
@@ -279,6 +298,43 @@ class BambuMqttClient {
     } catch (_) {
       // Ignore partial or non-JSON payloads
     }
+  }
+
+  static int _parseIntVal(dynamic v) {
+    if (v is num) return v.toInt();
+    if (v is String) return double.tryParse(v)?.toInt() ?? 0;
+    return 0;
+  }
+
+  static Map<String, dynamic>? _extractActiveTray(Map<String, dynamic> p) {
+    final amsObj = p['ams'];
+    if (amsObj is Map) {
+      final trayNowRaw = amsObj['tray_now'];
+      final trayNow = trayNowRaw != null && '$trayNowRaw'.isNotEmpty
+          ? _parseIntVal(trayNowRaw)
+          : -1;
+      if (trayNow >= 0 && trayNow < 16) {
+        final units = amsObj['ams'];
+        if (units is List) {
+          final unitIdx = trayNow ~/ 4;
+          final slotIdx = trayNow % 4;
+          for (final u in units) {
+            if (u is! Map || _parseIntVal(u['id']) != unitIdx) continue;
+            final trays = u['tray'];
+            if (trays is List) {
+              for (final t in trays) {
+                if (t is Map && _parseIntVal(t['id']) == slotIdx) {
+                  return Map<String, dynamic>.from(t);
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    final vt = p['vt_tray'];
+    if (vt is Map) return Map<String, dynamic>.from(vt);
+    return null;
   }
 
   String _nextSeq() {

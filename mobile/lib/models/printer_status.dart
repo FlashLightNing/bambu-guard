@@ -17,6 +17,10 @@ class PrinterStatus {
     this.bedTargetTemper = 0.0,
     this.subtaskName = '',
     this.chamberLight = 'unknown',
+    this.filamentType = '',
+    this.filamentNozzleMin = 0,
+    this.filamentNozzleMax = 0,
+    this.filamentBedTemp = 0,
     this.printError = 0,
     this.activeErrors = const [],
   });
@@ -36,6 +40,10 @@ class PrinterStatus {
   final double bedTargetTemper;
   final String subtaskName;
   final String chamberLight;
+  final String filamentType;
+  final int filamentNozzleMin;
+  final int filamentNozzleMax;
+  final int filamentBedTemp;
   final int printError;
   final List<PrinterErrorInfo> activeErrors;
 
@@ -91,6 +99,10 @@ class PrinterStatus {
     double? bedTargetTemper,
     String? subtaskName,
     String? chamberLight,
+    String? filamentType,
+    int? filamentNozzleMin,
+    int? filamentNozzleMax,
+    int? filamentBedTemp,
     int? printError,
     List<PrinterErrorInfo>? activeErrors,
   }) {
@@ -110,10 +122,30 @@ class PrinterStatus {
       bedTargetTemper: bedTargetTemper ?? this.bedTargetTemper,
       subtaskName: subtaskName ?? this.subtaskName,
       chamberLight: chamberLight ?? this.chamberLight,
+      filamentType: filamentType ?? this.filamentType,
+      filamentNozzleMin: filamentNozzleMin ?? this.filamentNozzleMin,
+      filamentNozzleMax: filamentNozzleMax ?? this.filamentNozzleMax,
+      filamentBedTemp: filamentBedTemp ?? this.filamentBedTemp,
       printError: printError ?? this.printError,
       activeErrors: activeErrors ?? this.activeErrors,
     );
   }
+}
+
+class TempSample {
+  const TempSample({
+    required this.tsMs,
+    required this.nozzle,
+    required this.nozzleTarget,
+    required this.bed,
+    required this.bedTarget,
+  });
+
+  final int tsMs;
+  final double nozzle;
+  final double nozzleTarget;
+  final double bed;
+  final double bedTarget;
 }
 
 class CameraStatus {

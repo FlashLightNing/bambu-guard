@@ -259,6 +259,10 @@ class RemoteDesktopClient {
         bedTargetTemper: (p['bed_target_temper'] as num?)?.toDouble() ?? 0.0,
         subtaskName: (p['subtask_name'] ?? '').toString(),
         chamberLight: (p['chamber_light'] ?? 'unknown').toString(),
+        filamentType: (p['filament_type'] ?? '').toString(),
+        filamentNozzleMin: (p['filament_nozzle_min'] as num?)?.toInt() ?? 0,
+        filamentNozzleMax: (p['filament_nozzle_max'] as num?)?.toInt() ?? 0,
+        filamentBedTemp: (p['filament_bed_temp'] as num?)?.toInt() ?? 0,
         printError: (p['print_error'] as num?)?.toInt() ?? 0,
         activeErrors: activeErrors,
       );

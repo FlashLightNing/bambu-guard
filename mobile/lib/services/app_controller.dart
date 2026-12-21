@@ -77,6 +77,12 @@ class AppController extends ChangeNotifier {
   final Set<String> _notifiedErrorCodes = <String>{};
   bool _cloudExpiredNotified = false;
 
+  // Full-task temperature history (from task start until next task starts)
+  final List<TempSample> _tempHistory = <TempSample>[];
+  String _tempTaskName = '';
+  int _lastTempSampleMs = 0;
+  String _tempPrevState = '';
+
   Timer? _monitorTicker;
   StreamSubscription<Uint8List>? _frameSub;
   StreamSubscription<CameraStatus>? _camStatusSub;
@@ -110,6 +116,9 @@ class AppController extends ChangeNotifier {
 
   List<InspectionRecord> get history =>
       List.unmodifiable(_usingRemote ? _remoteHistory : _lanHistory);
+
+  List<TempSample> get tempHistory => List.unmodifiable(_tempHistory);
+  String get tempTaskName => _tempTaskName;
 
   bool get isChecking => _usingRemote
       ? (_remoteState.isChecking || _remoteManualChecking)
@@ -159,6 +168,7 @@ class AppController extends ChangeNotifier {
       if (st.connected) _onLanConnectedActivity();
       _maybeUpdateAndroidNotification();
       if (!_usingRemote) {
+        _recordTempSample(st);
         unawaited(_handlePrinterEvents(st, fromRemote: false));
       }
       notifyListeners();
@@ -167,6 +177,7 @@ class AppController extends ChangeNotifier {
     _remoteStateSub = _remote.stateStream.listen((st) {
       _remoteState = st;
       if (_usingRemote) {
+        _recordTempSample(st.printer);
         unawaited(_handlePrinterEvents(st.printer, fromRemote: true));
       }
       notifyListeners();
@@ -855,6 +866,48 @@ class AppController extends ChangeNotifier {
     } finally {
       _lanIsChecking = false;
       notifyListeners();
+    }
+  }
+
+  void _recordTempSample(PrinterStatus st) {
+    if (!st.connected || st.lastUpdateMs <= 0) return;
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final curState = st.gcodeState.toUpperCase();
+    final curTask = st.subtaskName.trim();
+    final wasActive = _tempPrevState == 'RUNNING' ||
+        _tempPrevState == 'PREPARE' ||
+        _tempPrevState == 'PAUSE';
+    final isActive = curState == 'RUNNING' || curState == 'PREPARE';
+
+    if (isActive &&
+        (!wasActive ||
+            (curTask.isNotEmpty &&
+                _tempTaskName.isNotEmpty &&
+                curTask != _tempTaskName))) {
+      _tempHistory.clear();
+      _tempTaskName = curTask;
+      _lastTempSampleMs = 0;
+    } else if (curTask.isNotEmpty && _tempTaskName.isEmpty && isActive) {
+      _tempTaskName = curTask;
+    }
+    if (curState.isNotEmpty) {
+      _tempPrevState = curState;
+    }
+
+    if ((nowMs - _lastTempSampleMs) >= 10000 || _tempHistory.isEmpty) {
+      _lastTempSampleMs = nowMs;
+      if (_tempHistory.length >= 4000) {
+        _tempHistory.removeAt(0);
+      }
+      _tempHistory.add(
+        TempSample(
+          tsMs: nowMs,
+          nozzle: st.nozzleTemper,
+          nozzleTarget: st.nozzleTargetTemper,
+          bed: st.bedTemper,
+          bedTarget: st.bedTargetTemper,
+        ),
+      );
     }
   }
 
