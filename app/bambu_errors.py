@@ -133,12 +133,11 @@ def parse_printer_errors(print_error: Any, hms_list: Any) -> list[dict[str, Any]
             if attr == 0 and code == 0:
                 continue
             # Bambu HMS severity lives in high 16 bits of `code`:
-            # 1=Fatal, 2=Serious, 3=Common, 4=Info. Ignore pure Info (4) to avoid noise.
+            # 1=Fatal, 2=Serious, 3=Common, 4=Info.
+            # Only surface Fatal (1) and Serious (2) to avoid transient Common/Info noise.
             severity = (code >> 16) & 0xFFFF
-            if severity == 4:
+            if severity not in (1, 2):
                 continue
-            if severity not in (1, 2, 3):
-                severity = 3
             hms_str = format_hms_code(attr, code)
             if hms_str in seen:
                 continue

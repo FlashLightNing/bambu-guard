@@ -160,12 +160,14 @@ void main() {
     expect(parsedJson.$2, 'tok_999');
   });
 
-  test('parsePrinterErrors decodes runout/clog and filters Info HMS', () {
+  test('parsePrinterErrors decodes runout/clog and filters Common/Info HMS', () {
     final errors = parsePrinterErrors(
       0x07008011,
       [
         // Serious AMS clog/overload (severity 2 in high 16 bits of code)
         {'attr': 0x07008010, 'code': 0x00020001},
+        // Common warning (severity 3) should be ignored to avoid transient noise
+        {'attr': 0x05000500, 'code': 0x00030001},
         // Pure Info (severity 4) should be ignored
         {'attr': 0x03000100, 'code': 0x00040001},
       ],

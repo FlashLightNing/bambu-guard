@@ -144,9 +144,9 @@ List<PrinterErrorInfo> parsePrinterErrors(
       final attr = (item['attr'] as num?)?.toInt() ?? 0;
       final code = (item['code'] as num?)?.toInt() ?? 0;
       if (attr == 0 && code == 0) continue;
-      var severity = (code >> 16) & 0xFFFF;
-      if (severity == 4) continue; // ignore pure Info
-      if (severity < 1 || severity > 3) severity = 3;
+      final severity = (code >> 16) & 0xFFFF;
+      // Only surface Fatal (1) and Serious (2); ignore transient Common (3) & Info (4).
+      if (severity != 1 && severity != 2) continue;
       final hmsStr = formatHmsCode(attr, code);
       if (seen.contains(hmsStr)) continue;
       seen.add(hmsStr);
